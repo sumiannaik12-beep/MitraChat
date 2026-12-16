@@ -879,3 +879,44 @@ $("saveProfileBtn").onclick = async () => {
     $("saveProfileBtn").disabled = false;
   }
 };
+
+
+/* MITRACHAT NAVIGATION FIX */
+
+// Bottom Profile button
+const bottomProfileBtn = $("bottomProfileBtn");
+
+if (bottomProfileBtn) {
+  bottomProfileBtn.onclick = () => {
+    $("profileBtn").click();
+  };
+}
+
+// Floating New Chat button
+const newChatBtn = $("newChatBtn");
+
+if (newChatBtn) {
+  newChatBtn.onclick = () => {
+    $("contactsBtn").click();
+  };
+}
+
+// Tabs: keep Chats available and show status
+document.querySelectorAll(".wa-tab, .bottom-tab").forEach(button => {
+  if (button.id === "bottomProfileBtn") return;
+
+  button.addEventListener("click", () => {
+    const label = (
+      button.querySelector("small")?.textContent ||
+      button.textContent
+    ).trim();
+
+    if (label === "Chats") {
+      $("homeMsg").textContent = "";
+      return;
+    }
+
+    $("homeMsg").textContent =
+      label + " feature abhi development mein hai.";
+  });
+});
