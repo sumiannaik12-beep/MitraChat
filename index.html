@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4f46e5">
+<title>MitraChat</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="box" id="loginBox">
+  <div class="logo">💬</div>
+  <h1>MitraChat</h1>
+  <p class="sub">Chat with friends using your phone number</p>
+  <input id="phone" type="tel" placeholder="+91XXXXXXXXXX">
+  <button id="sendBtn">Send OTP</button>
+  <input id="otp" type="text" placeholder="6-digit OTP" style="display:none">
+  <button id="verifyBtn" style="display:none">Log in</button>
+  <div id="recaptcha"></div>
+  <p id="msg" class="note"></p>
+</div>
+
+<div class="box" id="homeBox" style="display:none">
+  <div class="logo">💬</div>
+  <h1>MitraChat</h1>
+  <p class="sub">Your number<br><b id="myNum"></b></p>
+  <button id="contactsBtn">📇 Find friends from contacts</button>
+  <button id="inviteBtn" class="outline">📨 Invite friends</button>
+  <p id="homeMsg" class="note"></p>
+  <div id="contactList"></div>
+  <button id="logoutBtn" class="ghost">Log out</button>
+</div>
+
+<div id="chatBox" style="display:none">
+  <div class="top">
+    <button id="backBtn">‹</button>
+    <div class="avatar">👤</div>
+    <div class="who"><span id="chatWith"></span><small id="typing"></small></div>
+  </div>
+  <div id="messages"></div>
+  <div class="bottom">
+    <input id="msgInput" type="text" placeholder="Type a message...">
+    <button id="msgSend">➤</button>
+  </div>
+</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
