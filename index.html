@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -6,7 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f5f8ff">
   <meta name="description" content="MitraChat - Connect with your people.">
+
   <title>MitraChat</title>
+
   <link rel="stylesheet" href="style.css">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon-192.png">
@@ -19,169 +20,299 @@
     }
   </script>
 </head>
+
 <body>
 
-  <!-- LOGIN -->
+  <!-- LOGIN SCREEN -->
   <main class="box auth-screen" id="loginBox">
+
     <div class="auth-brand">
       <div class="logo">M</div>
       <h1>MitraChat</h1>
-      <p class="sub">Your world. Your people. Your conversations.</p>
+      <p class="sub">Your world. Your people.</p>
     </div>
 
     <div class="auth-content">
+
       <div class="welcome-text">
         <span class="eyebrow">WELCOME TO MITRACHAT</span>
         <h2>Let's get you<br>connected.</h2>
-        <p>Enter your phone number to continue.</p>
+        <p>Connect with your friends securely.</p>
       </div>
 
       <label for="phone">Phone number</label>
-      <input id="phone" type="tel" placeholder="+91XXXXXXXXXX"
-        autocomplete="tel" inputmode="tel">
+
+      <input
+        id="phone"
+        type="tel"
+        placeholder="+91XXXXXXXXXX"
+        autocomplete="tel"
+        inputmode="tel"
+      >
 
       <button id="sendBtn" type="button">
         Continue <span>→</span>
       </button>
 
       <div class="otp-area">
-        <input id="otp" type="text" placeholder="Enter 6-digit OTP"
-          inputmode="numeric" autocomplete="one-time-code"
-          style="display:none">
 
-        <button id="verifyBtn" type="button" style="display:none">
+        <input
+          id="otp"
+          type="text"
+          placeholder="Enter 6-digit OTP"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          style="display:none"
+        >
+
+        <button
+          id="verifyBtn"
+          type="button"
+          style="display:none"
+        >
           Verify & Login
         </button>
+
       </div>
 
       <div id="recaptcha"></div>
+
       <p id="msg" class="note" role="status"></p>
+
     </div>
 
     <div class="auth-footer">
-      <span>Made with care</span>
+      <span>Made with care 💙</span>
       <span>© MitraChat</span>
     </div>
+
   </main>
 
-  <!-- HOME -->
+
+  <!-- HOME SCREEN -->
   <main class="box app-screen" id="homeBox" style="display:none">
 
     <header class="home-header">
+
       <div class="brand-area">
         <div class="logo small-logo">M</div>
+
         <div>
           <h1>MitraChat</h1>
           <p class="brand-caption">Stay connected</p>
         </div>
       </div>
 
-      <button id="profileBtn" class="ghost" type="button">
-        My Profile
+      <button
+        id="profileBtn"
+        class="ghost"
+        type="button"
+        aria-label="My profile"
+      >
+        👤
       </button>
+
     </header>
 
+
+    <!-- ACCOUNT CARD -->
     <section class="profile-card">
+
       <div class="profile-info">
         <span class="eyebrow">YOUR ACCOUNT</span>
         <h2 id="homeName">Welcome back!</h2>
         <p id="myNum"></p>
       </div>
-      <div class="profile-avatar" id="homeAvatar">👤</div>
+
+      <div class="profile-avatar" id="homeAvatar">
+        👤
+      </div>
+
     </section>
 
+
+    <!-- CHAT HEADING -->
     <section class="chat-heading">
+
       <div>
         <span class="eyebrow">YOUR COMMUNITY</span>
         <h2>Messages</h2>
       </div>
+
       <span class="message-icon">✉</span>
+
     </section>
 
+
+    <!-- SEARCH PLACEHOLDER -->
     <div class="search-placeholder">
       <span>⌕</span>
       <span>Find your friends on MitraChat</span>
     </div>
 
+
+    <!-- ACTIONS -->
     <section class="action-section">
-      <button id="contactsBtn" type="button" class="primary-action">
+
+      <button
+        id="contactsBtn"
+        type="button"
+        class="primary-action"
+      >
         <span class="action-icon">👥</span>
+
         <span class="action-label">
           <b>Find Friends</b>
           <small>Discover people from your contacts</small>
         </span>
+
         <span class="action-arrow">›</span>
       </button>
 
-      <button id="inviteBtn" type="button" class="secondary-action">
+
+      <button
+        id="inviteBtn"
+        type="button"
+        class="secondary-action"
+      >
         <span class="action-icon">✉️</span>
+
         <span class="action-label">
           <b>Invite Friends</b>
           <small>Share MitraChat with your friends</small>
         </span>
+
         <span class="action-arrow">›</span>
       </button>
+
     </section>
+
 
     <p id="homeMsg" class="note" role="status"></p>
 
+
+    <!-- RECENT CHATS -->
     <section class="contacts-section">
+
       <div class="section-heading">
-        <h3>People</h3>
-        <span>Contacts</span>
+        <h3>Recent Chats</h3>
+        <span>Messages</span>
       </div>
-      <div id="contactList" class="contact-list"></div>
+
+      <div id="contactList" class="contact-list">
+
+        <p class="note">
+          Your conversations will appear here.
+        </p>
+
+      </div>
+
     </section>
+
 
     <footer class="home-footer">
       <span>Made for meaningful connections.</span>
-      <button id="logoutBtn" type="button" class="ghost">Log out</button>
+
+      <button
+        id="logoutBtn"
+        type="button"
+        class="ghost"
+      >
+        Log out
+      </button>
     </footer>
+
   </main>
 
+
   <!-- PROFILE SCREEN -->
-  <main class="box app-screen" id="profileBox" style="display:none">
+  <main
+    class="box app-screen"
+    id="profileBox"
+    style="display:none"
+  >
 
     <header class="home-header">
-      <button id="profileBackBtn" class="ghost" type="button">
+
+      <button
+        id="profileBackBtn"
+        class="ghost"
+        type="button"
+      >
         ‹ Back
       </button>
+
       <h2>My Profile</h2>
+
     </header>
 
+
     <section class="profile-card profile-edit-card">
-      <div class="profile-avatar" id="profileAvatar">👤</div>
+
+      <div class="profile-avatar" id="profileAvatar">
+        👤
+      </div>
+
       <div class="profile-info">
         <span class="eyebrow">YOUR MITRACHAT PROFILE</span>
         <h2 id="profilePhone"></h2>
         <p>Make your profile yours.</p>
       </div>
+
     </section>
 
+
     <section class="auth-content">
+
       <label for="displayName">Your name</label>
-      <input id="displayName" type="text"
-        placeholder="Enter your name" maxlength="40">
+
+      <input
+        id="displayName"
+        type="text"
+        placeholder="Enter your name"
+        maxlength="40"
+      >
 
       <label for="about">About you</label>
-      <textarea id="about" rows="4"
-        placeholder="Write something about yourself..."
-        maxlength="120"></textarea>
 
-      <button id="saveProfileBtn" type="button">
+      <textarea
+        id="about"
+        rows="4"
+        placeholder="Write something about yourself..."
+        maxlength="120"
+      ></textarea>
+
+      <button
+        id="saveProfileBtn"
+        type="button"
+      >
         Save Profile
       </button>
 
       <p id="profileMsg" class="note" role="status"></p>
+
     </section>
 
   </main>
 
-  <!-- CHAT -->
-  <main id="chatBox" class="chat-screen" style="display:none">
+
+  <!-- CHAT SCREEN -->
+  <main
+    id="chatBox"
+    class="chat-screen"
+    style="display:none"
+  >
+
     <header class="top chat-header">
-      <button id="backBtn" type="button"
-        class="back-button" aria-label="Go back">‹</button>
+
+      <button
+        id="backBtn"
+        type="button"
+        class="back-button"
+        aria-label="Go back"
+      >
+        ‹
+      </button>
 
       <div class="avatar chat-avatar">👤</div>
 
@@ -194,22 +325,41 @@
         <span class="status-dot"></span>
         <span>Chat</span>
       </div>
+
     </header>
 
-    <section id="messages" aria-live="polite"
-      aria-label="Messages"></section>
+
+    <section
+      id="messages"
+      aria-live="polite"
+      aria-label="Messages"
+    ></section>
+
 
     <footer class="bottom chat-composer">
-      <input id="msgInput" type="text"
-        placeholder="Write a message..."
-        autocomplete="off" aria-label="Write a message">
 
-      <button id="msgSend" type="button"
-        aria-label="Send message">➤</button>
+      <input
+        id="msgInput"
+        type="text"
+        placeholder="Write a message..."
+        autocomplete="off"
+        aria-label="Write a message"
+      >
+
+      <button
+        id="msgSend"
+        type="button"
+        aria-label="Send message"
+      >
+        ➤
+      </button>
+
     </footer>
+
   </main>
 
+
   <script type="module" src="app.js"></script>
+
 </body>
-    </html>
-    
+  </html>
