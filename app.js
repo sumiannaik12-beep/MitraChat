@@ -15,6 +15,7 @@ import {
   getFirestore,
   doc,
   setDoc,
+  getDoc,
   updateDoc,
   collection,
   query,
@@ -57,8 +58,12 @@ let me;
 /* SCREEN CONTROL */
 
 function show(which) {
-  ["loginBox", "homeBox", "chatBox"].forEach(id => {
-    $(id).style.display =
+  ["loginBox", "homeBox", "chatBox", "profileBox"].forEach(id => {
+    const element = $(id);
+
+    if (!element) return;
+
+    element.style.display =
       id === which
         ? (id === "chatBox" ? "flex" : "block")
         : "none";
@@ -101,6 +106,11 @@ $("sendBtn").onclick = async () => {
 
   } catch (error) {
     $("msg").textContent = error.message;
+
+    try {
+      await window.rv.render();
+      window.rv.clear();
+    } catch (e) {}
   } finally {
     $("sendBtn").disabled = false;
   }
@@ -108,6 +118,11 @@ $("sendBtn").onclick = async () => {
 
 
 $("verifyBtn").onclick = async () => {
+  if (!confirmation) {
+    $("msg").textContent = "Please request OTP first.";
+    return;
+  }
+
   try {
     $("msg").textContent = "Verifying OTP...";
 
@@ -123,9 +138,16 @@ $("verifyBtn").onclick = async () => {
 };
 
 
+/* LOGOUT */
+
 $("logoutBtn").onclick = async () => {
   try {
+    stopChatListeners();
+
+    if (unsubChats) unsubChats();
+
     await signOut(auth);
+
   } catch (error) {
     $("homeMsg").textContent = error.message;
   }
@@ -139,12 +161,45 @@ onAuthStateChanged(auth, async user => {
 
   if (user) {
     $("myNum").textContent = user.phoneNumber || "";
+
+    try {
+      const userRef = doc(db, "users", user.uid);
+
+      await setDoc(userRef, {
+        uid: user.uid,
+        phone: user.phoneNumber || ""
+      }, { merge: true });
+
+      const profileSnap = await getDoc(userRef);
+      const profile = profileSnap.data() || {};
+
+      $("homeName").textContent =
+        profile.displayName || "Welcome back!";
+
+      $("displayName").value =
+        profile.displayName || "";
+
+      $("about").value =
+        profile.about || "";
+
+      $("profilePhone").textContent =
+        user.phoneNumber || "";
+
+    } catch (error) {
+      $("homeMsg").textContent =
+        "Profile loading error: " + error.message;
+    }
+
     show("homeBox");
     loadRecentChats();
+
   } else {
-    if (unsubscribe) unsubscribe();
-    if (unsubTyping) unsubTyping();
-    if (unsubChats) unsubChats();
+    stopChatListeners();
+
+    if (unsubChats) {
+      unsubChats();
+      unsubChats = null;
+    }
 
     show("loginBox");
   }
@@ -206,9 +261,22 @@ async function openChat(friend) {
     friend.uid
   ].sort().join("_");
 
-  $("chatWith").textContent =
-    friend.phone || "Friend";
+  let friendName = friend.displayName || friend.phone || "Friend";
 
+  try {
+    const friendSnap = await getDoc(
+      doc(db, "users", friend.uid)
+    );
+
+    if (friendSnap.exists()) {
+      const profile = friendSnap.data();
+      friendName = profile.displayName || friendName;
+    }
+  } catch (error) {
+    console.error("Friend profile error:", error);
+  }
+
+  $("chatWith").textContent = friendName;
   $("typing").textContent = "";
   $("messages").innerHTML = "";
 
@@ -222,13 +290,19 @@ async function openChat(friend) {
         participantPhones: {
           [me.uid]: me.phoneNumber || "",
           [friend.uid]: friend.phone || ""
+        },
+        participantNames: {
+          [me.uid]: $("homeName").textContent,
+          [friend.uid]: friendName
         }
       },
       { merge: true }
     );
+
   } catch (error) {
     $("typing").textContent = "Connection error";
     console.error(error);
+    return;
   }
 
   const messagesQuery = query(
@@ -240,8 +314,7 @@ async function openChat(friend) {
 
   unsubscribe = onSnapshot(
     messagesQuery,
-    async snapshot => {
-
+    snapshot => {
       $("messages").innerHTML = "";
 
       snapshot.forEach(messageDoc => {
@@ -259,14 +332,13 @@ async function openChat(friend) {
         div.className =
           "msg " + (mine ? "me" : "them");
 
-        const text = document.createElement("span");
-        text.textContent = message.text || "";
+        const messageText = document.createElement("span");
+        messageText.textContent = message.text || "";
 
-        div.appendChild(text);
+        div.appendChild(messageText);
 
         const meta = document.createElement("small");
         meta.className = "meta";
-
         meta.textContent = formatTime(message.createdAt);
 
         if (mine) {
@@ -283,20 +355,17 @@ async function openChat(friend) {
         }
 
         div.appendChild(meta);
-
         $("messages").appendChild(div);
       });
 
       $("messages").scrollTop =
         $("messages").scrollHeight;
 
-      // Add metadata to older conversations
-      // so they can appear in the recent chat list.
-
       if (!seeded && snapshot.docs.length) {
         seeded = true;
 
-        const last = snapshot.docs[snapshot.docs.length - 1].data();
+        const last =
+          snapshot.docs[snapshot.docs.length - 1].data();
 
         setDoc(
           chatDoc(),
@@ -306,9 +375,14 @@ async function openChat(friend) {
               [me.uid]: me.phoneNumber || "",
               [friendUid]: friend.phone || ""
             },
+            participantNames: {
+              [me.uid]: $("homeName").textContent,
+              [friendUid]: friendName
+            },
             lastMessage: last.text || "",
             lastSender: last.from || "",
-            lastMessageAt: last.createdAt || serverTimestamp()
+            lastMessageAt:
+              last.createdAt || serverTimestamp()
           },
           { merge: true }
         ).catch(console.error);
@@ -427,9 +501,8 @@ function loadRecentChats() {
 
   unsubChats = onSnapshot(
     recentQuery,
-    snapshot => {
+    async snapshot => {
       const list = $("contactList");
-
       list.innerHTML = "";
 
       const chats = snapshot.docs
@@ -457,19 +530,34 @@ function loadRecentChats() {
       const heading = document.createElement("div");
       heading.className = "section";
       heading.textContent = "Recent conversations";
-
       list.appendChild(heading);
 
-      chats.forEach(chat => {
+      for (const chat of chats) {
         const otherUid = chat.participants.find(
           uid => uid !== me.uid
         );
 
-        if (!otherUid) return;
+        if (!otherUid) continue;
 
-        const phone =
-          chat.participantPhones?.[otherUid] ||
-          "MitraChat friend";
+        let phone =
+          chat.participantPhones?.[otherUid] || "";
+
+        let name =
+          chat.participantNames?.[otherUid] || phone || "MitraChat friend";
+
+        try {
+          const profileSnap = await getDoc(
+            doc(db, "users", otherUid)
+          );
+
+          if (profileSnap.exists()) {
+            const profile = profileSnap.data();
+            name = profile.displayName || name;
+            phone = profile.phone || phone;
+          }
+        } catch (error) {
+          console.error("Recent profile error:", error);
+        }
 
         const row = document.createElement("div");
         row.className = "contact";
@@ -481,8 +569,8 @@ function loadRecentChats() {
         const info = document.createElement("div");
         info.className = "info";
 
-        const name = document.createElement("b");
-        name.textContent = phone;
+        const title = document.createElement("b");
+        title.textContent = name;
 
         const preview = document.createElement("small");
         preview.textContent =
@@ -491,18 +579,19 @@ function loadRecentChats() {
         const time = document.createElement("small");
         time.textContent = formatTime(chat.lastMessageAt);
 
-        info.append(name, preview, time);
+        info.append(title, preview, time);
         row.append(avatar, info);
 
         row.onclick = () => {
           openChat({
             uid: otherUid,
-            phone
+            phone,
+            displayName: name
           });
         };
 
         list.appendChild(row);
-      });
+      }
     },
     error => {
       $("homeMsg").textContent =
@@ -688,7 +777,7 @@ $("contactsBtn").onclick = async () => {
 
         addRow(
           list,
-          names[user.phone],
+          user.displayName || names[user.phone],
           user.phone,
           () => openChat(user)
         );
@@ -724,4 +813,69 @@ $("contactsBtn").onclick = async () => {
       "Contacts error: " + error.message;
   }
 };
-      
+
+
+/* PROFILE SYSTEM */
+
+$("profileBtn").onclick = () => {
+  if (!me) return;
+
+  $("profilePhone").textContent =
+    me.phoneNumber || "";
+
+  $("profileMsg").textContent = "";
+
+  show("profileBox");
+};
+
+
+$("profileBackBtn").onclick = () => {
+  show("homeBox");
+};
+
+
+$("saveProfileBtn").onclick = async () => {
+  if (!me) return;
+
+  const name = $("displayName").value.trim();
+  const about = $("about").value.trim();
+
+  if (!name) {
+    $("profileMsg").textContent =
+      "Please enter your name.";
+    return;
+  }
+
+  try {
+    $("saveProfileBtn").disabled = true;
+    $("profileMsg").textContent = "Saving profile...";
+
+    await setDoc(
+      doc(db, "users", me.uid),
+      {
+        uid: me.uid,
+        phone: me.phoneNumber || "",
+        displayName: name,
+        about: about,
+        updatedAt: serverTimestamp()
+      },
+      { merge: true }
+    );
+
+    $("homeName").textContent = name;
+
+    $("profileMsg").textContent =
+      "Profile saved successfully!";
+
+    show("homeBox");
+
+  } catch (error) {
+    $("profileMsg").textContent =
+      "Save error: " + error.message;
+
+    console.error(error);
+
+  } finally {
+    $("saveProfileBtn").disabled = false;
+  }
+};
