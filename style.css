@@ -719,3 +719,84 @@ input:focus-visible {
   }
   }
   
+
+
+/* MITRACHAT PROFILE SYSTEM */
+
+#profileBox {
+  width: 100%;
+  max-width: 470px;
+  margin: 28px auto;
+}
+
+#profileBox .home-header {
+  justify-content: flex-start;
+}
+
+#profileBox .home-header h2 {
+  margin: 0 auto;
+  font-size: 21px;
+}
+
+#profileBox .profile-edit-card {
+  justify-content: flex-start;
+  gap: 18px;
+  margin-bottom: 25px;
+}
+
+#profileBox .profile-avatar {
+  width: 68px;
+  height: 68px;
+  flex-shrink: 0;
+  font-size: 30px;
+  border-radius: 22px;
+}
+
+#profileBox .profile-info {
+  min-width: 0;
+}
+
+#profileBox .profile-info h2 {
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+#profileBox .auth-content {
+  padding-top: 5px;
+}
+
+#profileBox textarea {
+  width: 100%;
+  min-height: 100px;
+  resize: vertical;
+  padding: 15px;
+  margin: 5px 0;
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background: #f5f8ff;
+  border: 1px solid #e6edfa;
+  border-radius: 15px;
+  outline: none;
+}
+
+#profileBox textarea:focus {
+  background: white;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 4px rgba(36,107,254,.09);
+}
+
+#profileBox #saveProfileBtn {
+  width: 100%;
+  padding: 16px;
+  margin-top: 18px;
+  color: white;
+  font-weight: 750;
+  border-radius: 15px;
+  background: linear-gradient(135deg,#438bff,#1554df);
+  box-shadow: 0 9px 20px rgba(36,107,254,.23);
+}
+
+#profileBox .ghost {
+  flex-shrink: 0;
+}
