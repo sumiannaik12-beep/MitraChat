@@ -1404,6 +1404,51 @@ $("contactsBtn").onclick = async () => {
 
 /* PROFILE */
 
+/* PROFILE PHOTO INPUT */
+
+function setupProfilePhoto() {
+  if ($("photoURL")) return;
+
+  const aboutField = $("about");
+  if (!aboutField) return;
+
+  const wrapper = document.createElement("div");
+  wrapper.style.cssText = "margin:15px 0;";
+
+  wrapper.innerHTML = `
+    <label style="display:block;margin-bottom:8px;font-weight:600;">
+      Profile Photo URL
+    </label>
+
+    <input
+      id="photoURL"
+      type="url"
+      placeholder="https://example.com/photo.jpg"
+      style="width:100%;padding:13px;border:1px solid #dce5f2;border-radius:12px;box-sizing:border-box;"
+    >
+
+    <img
+      id="photoPreview"
+      alt="Profile preview"
+      style="width:85px;height:85px;object-fit:cover;border-radius:50%;margin-top:12px;display:none;"
+    >
+  `;
+
+  aboutField.insertAdjacentElement("afterend", wrapper);
+
+  $("photoURL").addEventListener("input", () => {
+    const url = $("photoURL").value.trim();
+    const preview = $("photoPreview");
+
+    if (/^https:\/\/\S+$/i.test(url)) {
+      preview.src = url;
+      preview.style.display = "block";
+    } else {
+      preview.style.display = "none";
+    }
+  });
+}
+
 function openProfile() {
   if (!me) return;
 
