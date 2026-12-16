@@ -24,7 +24,8 @@ import {
   addDoc,
   orderBy,
   onSnapshot,
-  serverTimestamp
+  serverTimestamp,
+  Timestamp
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 
@@ -54,6 +55,10 @@ let recaptchaVerifier = null;
 let unsubscribe = null;
 let unsubTyping = null;
 let unsubChats = null;
+let unsubStatuses = null;
+
+let statusTimer = null;
+let statusCache = [];
 
 let typingTimer = null;
 let currentChatId = null;
@@ -134,10 +139,296 @@ function setActiveNavigation(section) {
 }
 
 
+/* STOP STATUS LISTENER */
+
+function stopStatusListener() {
+  if (unsubStatuses) {
+    unsubStatuses();
+    unsubStatuses = null;
+  }
+
+  if (statusTimer) {
+    clearInterval(statusTimer);
+    statusTimer = null;
+  }
+
+  statusCache = [];
+}
+
+
+/* STATUS TIME */
+
+function statusTime(timestamp) {
+  if (!timestamp || !timestamp.toDate) {
+    return "Just now";
+  }
+
+  return timestamp.toDate().toLocaleString([], {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit"
+  });
+}
+
+
+/* RENDER STATUS CARDS */
+
+function renderStatusCards(list) {
+  if (!list) return;
+
+  list.innerHTML = "";
+
+  const activeStatuses = statusCache
+    .filter(status => {
+      const expiry = status.expiresAt?.toMillis?.() || 0;
+      return expiry > Date.now();
+    })
+    .sort((a, b) => {
+      const timeA = a.createdAt?.toMillis?.() || 0;
+      const timeB = b.createdAt?.toMillis?.() || 0;
+      return timeB - timeA;
+    });
+
+  if (!activeStatuses.length) {
+    const empty = document.createElement("div");
+    empty.style.cssText = `
+      text-align:center;
+      padding:35px 20px;
+      color:#8490a2;
+    `;
+    empty.textContent =
+      "No status updates yet. Be the first to share one!";
+
+    list.appendChild(empty);
+    return;
+  }
+
+  activeStatuses.forEach(status => {
+    const card = document.createElement("div");
+
+    card.style.cssText = `
+      background:#ffffff;
+      border:1px solid #e8edf5;
+      border-radius:18px;
+      padding:17px;
+      margin-bottom:12px;
+      box-shadow:0 4px 15px rgba(30,70,130,.05);
+    `;
+
+    const top = document.createElement("div");
+    top.style.cssText = `
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:10px;
+      margin-bottom:12px;
+    `;
+
+    const name = document.createElement("b");
+    name.style.color = "#17243b";
+    name.textContent =
+      status.name || "MitraChat user";
+
+    const time = document.createElement("small");
+    time.style.color = "#8490a2";
+    time.textContent = statusTime(status.createdAt);
+
+    top.append(name, time);
+
+    const message = document.createElement("p");
+    message.style.cssText = `
+      color:#35445c;
+      line-height:1.6;
+      margin:0;
+      white-space:pre-wrap;
+      overflow-wrap:anywhere;
+    `;
+    message.textContent = status.text || "";
+
+    card.append(top, message);
+
+    list.appendChild(card);
+  });
+}
+
+
+/* UPDATES / TEXT STATUS */
+
+function renderUpdates(featureView) {
+  featureView.innerHTML = `
+    <div class="wa-section-title">
+      <div>
+        <h2>Updates</h2>
+        <p>Share moments and see what's new.</p>
+      </div>
+      <span class="chat-count-icon">◉</span>
+    </div>
+
+    <div style="
+      background:#fff;
+      border:1px solid #e8edf5;
+      border-radius:20px;
+      padding:18px;
+      margin-top:20px;
+      box-shadow:0 5px 20px rgba(30,70,130,.05);
+    ">
+      <h3 style="
+        margin:0 0 12px;
+        color:#17243b;
+      ">Share a text status</h3>
+
+      <textarea
+        id="statusInput"
+        maxlength="500"
+        placeholder="What's on your mind?"
+        style="
+          width:100%;
+          min-height:105px;
+          resize:vertical;
+          padding:13px;
+          border:1px solid #dce5f2;
+          border-radius:13px;
+          outline:none;
+          font:inherit;
+          box-sizing:border-box;
+          color:#17243b;
+          background:#f8faff;
+        "
+      ></textarea>
+
+      <div style="
+        display:flex;
+        justify-content:space-between;
+        align-items:center;
+        gap:10px;
+        margin-top:12px;
+      ">
+        <small id="statusMessage" style="color:#8490a2;">
+          Maximum 500 characters
+        </small>
+
+        <button
+          id="shareStatusBtn"
+          style="
+            border:0;
+            background:#246bfe;
+            color:white;
+            padding:12px 20px;
+            border-radius:12px;
+            font-weight:600;
+            cursor:pointer;
+          "
+        >Share Status</button>
+      </div>
+    </div>
+
+    <div style="margin-top:25px;">
+      <h3 style="
+        color:#17243b;
+        margin-bottom:15px;
+      ">Recent Updates</h3>
+
+      <div id="statusList"></div>
+    </div>
+  `;
+
+  const input = $("statusInput");
+  const button = $("shareStatusBtn");
+  const message = $("statusMessage");
+  const list = $("statusList");
+
+  button.onclick = async () => {
+    if (!me) return;
+
+    const text = input.value.trim();
+
+    if (!text) {
+      message.textContent = "Please write something first.";
+      return;
+    }
+
+    if (text.length > 500) {
+      message.textContent = "Maximum 500 characters allowed.";
+      return;
+    }
+
+    try {
+      button.disabled = true;
+      button.textContent = "Sharing...";
+      message.textContent = "Uploading your status...";
+
+      await addDoc(collection(db, "statuses"), {
+        uid: me.uid,
+        name: $("homeName").textContent || "MitraChat user",
+        text: text,
+        createdAt: serverTimestamp(),
+        expiresAt: Timestamp.fromMillis(
+          Date.now() + 24 * 60 * 60 * 1000
+        )
+      });
+
+      input.value = "";
+      message.textContent = "Status shared successfully!";
+      button.textContent = "Share Status";
+
+    } catch (error) {
+      console.error("Status sharing error:", error);
+      message.textContent = "Status error: " + error.message;
+
+    } finally {
+      button.disabled = false;
+      button.textContent = "Share Status";
+    }
+  };
+
+
+  /* LIVE STATUS LISTENER */
+
+  const statusQuery = query(
+    collection(db, "statuses"),
+    where("expiresAt", ">", Timestamp.now())
+  );
+
+  unsubStatuses = onSnapshot(
+    statusQuery,
+
+    snapshot => {
+      statusCache = snapshot.docs.map(d => ({
+        id: d.id,
+        ...d.data()
+      }));
+
+      renderStatusCards(list);
+    },
+
+    error => {
+      console.error("Status listener error:", error);
+
+      list.textContent =
+        "Could not load statuses: " + error.message;
+    }
+  );
+
+
+  /* HIDE EXPIRED STATUSES */
+
+  statusTimer = setInterval(() => {
+    if (currentSection === "Updates") {
+      renderStatusCards(list);
+    }
+  }, 30000);
+}
+
+
+/* RENDER SECTIONS */
+
 function renderSection(section) {
   if (!me) return;
 
   currentSection = section;
+
+  stopStatusListener();
 
   const chatContent = document.querySelector(".wa-content");
   const featureView = getFeatureView();
@@ -168,15 +459,12 @@ function renderSection(section) {
 
   setActiveNavigation(section);
 
-  const views = {
-    Updates: {
-      icon: "◉",
-      title: "Updates",
-      description: "Share moments and see what's new.",
-      message: "Status updates are coming soon.",
-      action: "Create an update"
-    },
+  if (section === "Updates") {
+    renderUpdates(featureView);
+    return;
+  }
 
+  const views = {
     Communities: {
       icon: "◎",
       title: "Communities",
@@ -343,7 +631,7 @@ $("verifyBtn").onclick = async () => {
 };
 
 
-/* STOP LISTENERS */
+/* STOP CHAT LISTENERS */
 
 function stopChatListeners() {
   if (unsubscribe) unsubscribe();
@@ -359,6 +647,7 @@ function stopChatListeners() {
 $("logoutBtn").onclick = async () => {
   try {
     stopChatListeners();
+    stopStatusListener();
 
     if (unsubChats) {
       unsubChats();
@@ -418,6 +707,7 @@ onAuthStateChanged(auth, async user => {
 
   } else {
     stopChatListeners();
+    stopStatusListener();
 
     if (unsubChats) {
       unsubChats();
