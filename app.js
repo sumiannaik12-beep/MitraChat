@@ -67,6 +67,7 @@ let me = null;
 
 let contactsPickerBusy = false;
 let currentSection = "Chats";
+let myProfile = {};
 
 
 /* SCREEN CONTROL */
@@ -96,6 +97,99 @@ function showHomeMessage(message) {
 }
 
 
+/* SAFE PHOTO URL */
+
+function validPhotoURL(value) {
+  if (!value) return "";
+
+  try {
+    const url = new URL(value);
+
+    if (url.protocol !== "https:") return "";
+
+    return url.href;
+  } catch {
+    return "";
+  }
+}
+
+
+/* CREATE AVATAR */
+
+function createAvatar(photoURL, fallback = "👤") {
+  const avatar = document.createElement("div");
+
+  avatar.className = "avatar";
+
+  const safeURL = validPhotoURL(photoURL);
+
+  if (safeURL) {
+    const image = document.createElement("img");
+
+    image.src = safeURL;
+    image.alt = "Profile photo";
+    image.loading = "lazy";
+
+    image.style.cssText = `
+      width:100%;
+      height:100%;
+      object-fit:cover;
+      border-radius:50%;
+    `;
+
+    image.onerror = () => {
+      avatar.textContent = fallback;
+    };
+
+    avatar.appendChild(image);
+  } else {
+    avatar.textContent = fallback;
+  }
+
+  return avatar;
+}
+
+
+/* UPDATE HOME AVATAR */
+
+function updateHomeAvatar(photoURL) {
+  const element = $("homeAvatar");
+  if (!element) return;
+
+  const safeURL = validPhotoURL(photoURL);
+
+  if (element.tagName === "IMG") {
+    element.src = safeURL || "";
+    element.style.display = safeURL ? "block" : "none";
+    return;
+  }
+
+  element.innerHTML = "";
+
+  if (safeURL) {
+    const image = document.createElement("img");
+
+    image.src = safeURL;
+    image.alt = "My profile photo";
+
+    image.style.cssText = `
+      width:100%;
+      height:100%;
+      object-fit:cover;
+      border-radius:50%;
+    `;
+
+    image.onerror = () => {
+      element.textContent = "👤";
+    };
+
+    element.appendChild(image);
+  } else {
+    element.textContent = "👤";
+  }
+}
+
+
 /* NAVIGATION VIEW */
 
 function getFeatureView() {
@@ -111,7 +205,7 @@ function getFeatureView() {
 
     if (content) {
       content.insertAdjacentElement("afterend", view);
-    } else {
+    } else if ($("homeBox")) {
       $("homeBox").appendChild(view);
     }
   }
@@ -192,11 +286,13 @@ function renderStatusCards(list) {
 
   if (!activeStatuses.length) {
     const empty = document.createElement("div");
+
     empty.style.cssText = `
       text-align:center;
       padding:35px 20px;
       color:#8490a2;
     `;
+
     empty.textContent =
       "No status updates yet. Be the first to share one!";
 
@@ -217,26 +313,43 @@ function renderStatusCards(list) {
     `;
 
     const top = document.createElement("div");
+
     top.style.cssText = `
       display:flex;
       align-items:center;
-      justify-content:space-between;
       gap:10px;
       margin-bottom:12px;
     `;
 
+    const avatar = createAvatar(status.photoURL);
+
+    avatar.style.cssText += `
+      width:42px;
+      height:42px;
+      flex-shrink:0;
+      overflow:hidden;
+    `;
+
+    const nameArea = document.createElement("div");
+    nameArea.style.flex = "1";
+
     const name = document.createElement("b");
     name.style.color = "#17243b";
-    name.textContent =
-      status.name || "MitraChat user";
+    name.textContent = status.name || "MitraChat user";
 
     const time = document.createElement("small");
-    time.style.color = "#8490a2";
+    time.style.cssText = `
+      display:block;
+      color:#8490a2;
+      margin-top:4px;
+    `;
     time.textContent = statusTime(status.createdAt);
 
-    top.append(name, time);
+    nameArea.append(name, time);
+    top.append(avatar, nameArea);
 
     const message = document.createElement("p");
+
     message.style.cssText = `
       color:#35445c;
       line-height:1.6;
@@ -244,10 +357,10 @@ function renderStatusCards(list) {
       white-space:pre-wrap;
       overflow-wrap:anywhere;
     `;
+
     message.textContent = status.text || "";
 
     card.append(top, message);
-
     list.appendChild(card);
   });
 }
@@ -273,10 +386,9 @@ function renderUpdates(featureView) {
       margin-top:20px;
       box-shadow:0 5px 20px rgba(30,70,130,.05);
     ">
-      <h3 style="
-        margin:0 0 12px;
-        color:#17243b;
-      ">Share a text status</h3>
+      <h3 style="margin:0 0 12px;color:#17243b;">
+        Share a text status
+      </h3>
 
       <textarea
         id="statusInput"
@@ -324,10 +436,9 @@ function renderUpdates(featureView) {
     </div>
 
     <div style="margin-top:25px;">
-      <h3 style="
-        color:#17243b;
-        margin-bottom:15px;
-      ">Recent Updates</h3>
+      <h3 style="color:#17243b;margin-bottom:15px;">
+        Recent Updates
+      </h3>
 
       <div id="statusList"></div>
     </div>
@@ -360,8 +471,9 @@ function renderUpdates(featureView) {
 
       await addDoc(collection(db, "statuses"), {
         uid: me.uid,
-        name: $("homeName").textContent || "MitraChat user",
-        text: text,
+        name: myProfile.displayName || "MitraChat user",
+        photoURL: myProfile.photoURL || "",
+        text,
         createdAt: serverTimestamp(),
         expiresAt: Timestamp.fromMillis(
           Date.now() + 24 * 60 * 60 * 1000
@@ -370,7 +482,6 @@ function renderUpdates(featureView) {
 
       input.value = "";
       message.textContent = "Status shared successfully!";
-      button.textContent = "Share Status";
 
     } catch (error) {
       console.error("Status sharing error:", error);
@@ -683,6 +794,8 @@ onAuthStateChanged(auth, async user => {
       const profileSnap = await getDoc(userRef);
       const profile = profileSnap.data() || {};
 
+      myProfile = profile;
+
       $("homeName").textContent =
         profile.displayName || "Welcome back!";
 
@@ -694,6 +807,8 @@ onAuthStateChanged(auth, async user => {
 
       $("profilePhone").textContent =
         user.phoneNumber || "";
+
+      updateHomeAvatar(profile.photoURL || "");
 
     } catch (error) {
       console.error("Profile loading error:", error);
@@ -716,6 +831,7 @@ onAuthStateChanged(auth, async user => {
 
     currentChatId = null;
     friendUid = null;
+    myProfile = {};
 
     show("loginBox");
   }
@@ -776,6 +892,8 @@ async function openChat(friend) {
     friend.phone ||
     "MitraChat friend";
 
+  let friendPhoto = friend.photoURL || "";
+
   try {
     const friendSnap = await getDoc(
       doc(db, "users", friend.uid)
@@ -783,7 +901,9 @@ async function openChat(friend) {
 
     if (friendSnap.exists()) {
       const profile = friendSnap.data();
+
       friendName = profile.displayName || friendName;
+      friendPhoto = profile.photoURL || friendPhoto;
     }
 
   } catch (error) {
@@ -791,6 +911,7 @@ async function openChat(friend) {
   }
 
   $("chatWith").textContent = friendName;
+
   $("typing").textContent = "";
   $("messages").innerHTML = "";
   $("msgInput").value = "";
@@ -1059,6 +1180,8 @@ function loadRecentChats() {
           phone ||
           "MitraChat friend";
 
+        let photoURL = "";
+
         try {
           const profileSnap = await getDoc(
             doc(db, "users", otherUid)
@@ -1066,8 +1189,10 @@ function loadRecentChats() {
 
           if (profileSnap.exists()) {
             const profile = profileSnap.data();
+
             name = profile.displayName || name;
             phone = profile.phone || phone;
+            photoURL = profile.photoURL || "";
           }
 
         } catch (error) {
@@ -1081,9 +1206,7 @@ function loadRecentChats() {
         row.dataset.search =
           (name + " " + phone).toLowerCase();
 
-        const avatar = document.createElement("div");
-        avatar.className = "avatar";
-        avatar.textContent = "👤";
+        const avatar = createAvatar(photoURL);
 
         const info = document.createElement("div");
         info.className = "info";
@@ -1108,7 +1231,8 @@ function loadRecentChats() {
           openChat({
             uid: otherUid,
             phone,
-            displayName: name
+            displayName: name,
+            photoURL
           });
         };
 
@@ -1222,14 +1346,12 @@ function normalize(number) {
 
 /* CONTACT ROW */
 
-function addRow(parent, name, phone, onTap, inviteNumber) {
+function addRow(parent, name, phone, onTap, inviteNumber, photoURL = "") {
   const row = document.createElement("div");
   row.className = "contact";
   row.dataset.search = (name + " " + phone).toLowerCase();
 
-  const avatar = document.createElement("div");
-  avatar.className = "avatar";
-  avatar.textContent = "👤";
+  const avatar = createAvatar(photoURL);
 
   const info = document.createElement("div");
   info.className = "info";
@@ -1355,7 +1477,9 @@ $("contactsBtn").onclick = async () => {
           list,
           user.displayName || names[user.phone] || user.phone,
           user.phone,
-          () => openChat(user)
+          () => openChat(user),
+          null,
+          user.photoURL || ""
         );
       });
     }
@@ -1402,8 +1526,6 @@ $("contactsBtn").onclick = async () => {
 };
 
 
-/* PROFILE */
-
 /* PROFILE PHOTO INPUT */
 
 function setupProfilePhoto() {
@@ -1413,10 +1535,18 @@ function setupProfilePhoto() {
   if (!aboutField) return;
 
   const wrapper = document.createElement("div");
-  wrapper.style.cssText = "margin:15px 0;";
+
+  wrapper.style.cssText = `
+    margin:15px 0;
+  `;
 
   wrapper.innerHTML = `
-    <label style="display:block;margin-bottom:8px;font-weight:600;">
+    <label style="
+      display:block;
+      margin-bottom:8px;
+      font-weight:600;
+      color:#17243b;
+    ">
       Profile Photo URL
     </label>
 
@@ -1424,36 +1554,66 @@ function setupProfilePhoto() {
       id="photoURL"
       type="url"
       placeholder="https://example.com/photo.jpg"
-      style="width:100%;padding:13px;border:1px solid #dce5f2;border-radius:12px;box-sizing:border-box;"
+      style="
+        width:100%;
+        padding:13px;
+        border:1px solid #dce5f2;
+        border-radius:12px;
+        box-sizing:border-box;
+      "
     >
 
     <img
       id="photoPreview"
       alt="Profile preview"
-      style="width:85px;height:85px;object-fit:cover;border-radius:50%;margin-top:12px;display:none;"
+      style="
+        width:85px;
+        height:85px;
+        object-fit:cover;
+        border-radius:50%;
+        margin-top:12px;
+        display:none;
+      "
     >
   `;
 
   aboutField.insertAdjacentElement("afterend", wrapper);
 
   $("photoURL").addEventListener("input", () => {
-    const url = $("photoURL").value.trim();
+    const url = validPhotoURL($("photoURL").value.trim());
     const preview = $("photoPreview");
 
-    if (/^https:\/\/\S+$/i.test(url)) {
+    if (url) {
       preview.src = url;
       preview.style.display = "block";
     } else {
+      preview.removeAttribute("src");
       preview.style.display = "none";
     }
   });
 }
 
+
+/* PROFILE */
+
 function openProfile() {
   if (!me) return;
 
+  setupProfilePhoto();
+
   $("profilePhone").textContent = me.phoneNumber || "";
   $("profileMsg").textContent = "";
+
+  $("displayName").value =
+    myProfile.displayName || "";
+
+  $("about").value =
+    myProfile.about || "";
+
+  $("photoURL").value =
+    myProfile.photoURL || "";
+
+  $("photoURL").dispatchEvent(new Event("input"));
 
   show("profileBox");
 }
@@ -1467,14 +1627,24 @@ $("profileBackBtn").onclick = () => {
 };
 
 
+/* SAVE PROFILE */
+
 $("saveProfileBtn").onclick = async () => {
   if (!me) return;
 
   const name = $("displayName").value.trim();
   const about = $("about").value.trim();
+  const photoURL = $("photoURL")?.value.trim() || "";
 
   if (!name) {
     $("profileMsg").textContent = "Please enter your name.";
+    return;
+  }
+
+  if (photoURL && !validPhotoURL(photoURL)) {
+    $("profileMsg").textContent =
+      "Please enter a valid HTTPS photo URL.";
+
     return;
   }
 
@@ -1482,26 +1652,39 @@ $("saveProfileBtn").onclick = async () => {
     $("saveProfileBtn").disabled = true;
     $("profileMsg").textContent = "Saving profile...";
 
+    const updatedProfile = {
+      uid: me.uid,
+      phone: me.phoneNumber || "",
+      displayName: name,
+      about,
+      photoURL: photoURL ? validPhotoURL(photoURL) : "",
+      updatedAt: serverTimestamp()
+    };
+
     await setDoc(
       doc(db, "users", me.uid),
-      {
-        uid: me.uid,
-        phone: me.phoneNumber || "",
-        displayName: name,
-        about,
-        updatedAt: serverTimestamp()
-      },
+      updatedProfile,
       { merge: true }
     );
 
+    myProfile = {
+      ...myProfile,
+      ...updatedProfile
+    };
+
     $("homeName").textContent = name;
-    $("profileMsg").textContent = "Profile saved successfully!";
+
+    updateHomeAvatar(myProfile.photoURL);
+
+    $("profileMsg").textContent =
+      "Profile saved successfully!";
 
     show("homeBox");
     renderSection("Chats");
 
   } catch (error) {
     console.error("Save profile error:", error);
+
     $("profileMsg").textContent =
       "Save error: " + error.message;
 
