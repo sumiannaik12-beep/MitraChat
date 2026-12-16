@@ -6,9 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f5f8ff">
   <meta name="description" content="MitraChat - Connect with your people.">
-
   <title>MitraChat</title>
-
   <link rel="stylesheet" href="style.css">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon-192.png">
@@ -21,12 +19,10 @@
     }
   </script>
 </head>
-
 <body>
 
-  <!-- LOGIN SCREEN -->
+  <!-- LOGIN -->
   <main class="box auth-screen" id="loginBox">
-
     <div class="auth-brand">
       <div class="logo">M</div>
       <h1>MitraChat</h1>
@@ -41,27 +37,17 @@
       </div>
 
       <label for="phone">Phone number</label>
-      <input
-        id="phone"
-        type="tel"
-        placeholder="+91XXXXXXXXXX"
-        autocomplete="tel"
-        inputmode="tel"
-      >
+      <input id="phone" type="tel" placeholder="+91XXXXXXXXXX"
+        autocomplete="tel" inputmode="tel">
 
       <button id="sendBtn" type="button">
         Continue <span>→</span>
       </button>
 
       <div class="otp-area">
-        <input
-          id="otp"
-          type="text"
-          placeholder="Enter 6-digit OTP"
-          inputmode="numeric"
-          autocomplete="one-time-code"
-          style="display:none"
-        >
+        <input id="otp" type="text" placeholder="Enter 6-digit OTP"
+          inputmode="numeric" autocomplete="one-time-code"
+          style="display:none">
 
         <button id="verifyBtn" type="button" style="display:none">
           Verify & Login
@@ -76,15 +62,12 @@
       <span>Made with care</span>
       <span>© MitraChat</span>
     </div>
-
   </main>
 
-
-  <!-- HOME SCREEN -->
+  <!-- HOME -->
   <main class="box app-screen" id="homeBox" style="display:none">
 
     <header class="home-header">
-
       <div class="brand-area">
         <div class="logo small-logo">M</div>
         <div>
@@ -93,23 +76,18 @@
         </div>
       </div>
 
-      <div class="header-status">
-        <span class="status-dot"></span>
-        <span>Connected</span>
-      </div>
-
+      <button id="profileBtn" class="ghost" type="button">
+        My Profile
+      </button>
     </header>
 
     <section class="profile-card">
-
       <div class="profile-info">
         <span class="eyebrow">YOUR ACCOUNT</span>
-        <h2>Welcome back!</h2>
+        <h2 id="homeName">Welcome back!</h2>
         <p id="myNum"></p>
       </div>
-
-      <div class="profile-avatar">👤</div>
-
+      <div class="profile-avatar" id="homeAvatar">👤</div>
     </section>
 
     <section class="chat-heading">
@@ -126,7 +104,6 @@
     </div>
 
     <section class="action-section">
-
       <button id="contactsBtn" type="button" class="primary-action">
         <span class="action-icon">👥</span>
         <span class="action-label">
@@ -144,7 +121,6 @@
         </span>
         <span class="action-arrow">›</span>
       </button>
-
     </section>
 
     <p id="homeMsg" class="note" role="status"></p>
@@ -154,28 +130,58 @@
         <h3>People</h3>
         <span>Contacts</span>
       </div>
-
       <div id="contactList" class="contact-list"></div>
     </section>
 
     <footer class="home-footer">
       <span>Made for meaningful connections.</span>
-      <button id="logoutBtn" type="button" class="ghost">
-        Log out
-      </button>
+      <button id="logoutBtn" type="button" class="ghost">Log out</button>
     </footer>
+  </main>
+
+  <!-- PROFILE SCREEN -->
+  <main class="box app-screen" id="profileBox" style="display:none">
+
+    <header class="home-header">
+      <button id="profileBackBtn" class="ghost" type="button">
+        ‹ Back
+      </button>
+      <h2>My Profile</h2>
+    </header>
+
+    <section class="profile-card profile-edit-card">
+      <div class="profile-avatar" id="profileAvatar">👤</div>
+      <div class="profile-info">
+        <span class="eyebrow">YOUR MITRACHAT PROFILE</span>
+        <h2 id="profilePhone"></h2>
+        <p>Make your profile yours.</p>
+      </div>
+    </section>
+
+    <section class="auth-content">
+      <label for="displayName">Your name</label>
+      <input id="displayName" type="text"
+        placeholder="Enter your name" maxlength="40">
+
+      <label for="about">About you</label>
+      <textarea id="about" rows="4"
+        placeholder="Write something about yourself..."
+        maxlength="120"></textarea>
+
+      <button id="saveProfileBtn" type="button">
+        Save Profile
+      </button>
+
+      <p id="profileMsg" class="note" role="status"></p>
+    </section>
 
   </main>
 
-
-  <!-- CHAT SCREEN -->
+  <!-- CHAT -->
   <main id="chatBox" class="chat-screen" style="display:none">
-
     <header class="top chat-header">
-
-      <button id="backBtn" type="button" class="back-button" aria-label="Go back">
-        ‹
-      </button>
+      <button id="backBtn" type="button"
+        class="back-button" aria-label="Go back">‹</button>
 
       <div class="avatar chat-avatar">👤</div>
 
@@ -188,33 +194,22 @@
         <span class="status-dot"></span>
         <span>Chat</span>
       </div>
-
     </header>
 
-    <section id="messages" aria-live="polite" aria-label="Messages"></section>
+    <section id="messages" aria-live="polite"
+      aria-label="Messages"></section>
 
     <footer class="bottom chat-composer">
-
-      <input
-        id="msgInput"
-        type="text"
+      <input id="msgInput" type="text"
         placeholder="Write a message..."
-        autocomplete="off"
-        aria-label="Write a message"
-      >
+        autocomplete="off" aria-label="Write a message">
 
-      <button id="msgSend" type="button" aria-label="Send message">
-        ➤
-      </button>
-
+      <button id="msgSend" type="button"
+        aria-label="Send message">➤</button>
     </footer>
-
   </main>
 
-
-  <!-- EXISTING FIREBASE APP -->
   <script type="module" src="app.js"></script>
-
 </body>
-  </html>
-
+    </html>
+    
