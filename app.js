@@ -72,6 +72,43 @@ let myProfile = {};
 
 /* SCREEN CONTROL */
 
+let presenceTimer = null;
+
+async function updateMyPresence(isOnline) {
+  if (!auth.currentUser) return;
+
+  try {
+    await setDoc(
+      doc(db, "users", auth.currentUser.uid),
+      {
+        online: isOnline,
+        lastSeen: serverTimestamp()
+      },
+      { merge: true }
+    );
+  } catch (error) {
+    console.error("Presence error:", error);
+  }
+}
+
+function startPresence() {
+  if (presenceTimer) clearInterval(presenceTimer);
+
+  updateMyPresence(true);
+
+  presenceTimer = setInterval(() => {
+    updateMyPresence(true);
+  }, 30000);
+}
+
+function stopPresence() {
+  if (presenceTimer) clearInterval(presenceTimer);
+  presenceTimer = null;
+  updateMyPresence(false);
+}
+
+window.addEventListener("pagehide", stopPresence);
+
 function show(which) {
   [
     "loginBox",
