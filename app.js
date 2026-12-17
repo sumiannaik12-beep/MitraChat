@@ -1326,35 +1326,36 @@ function loadRecentChats() {
         row.dataset.search =
           (name + " " + phone).toLowerCase();
 
-        const avatar = createAvatar(photoURL);
+      
+const avatar = createAvatar(photoURL);
 
-        const info = document.createElement("div");
-        info.className = "info";
+avatar.style.position = "relative";
 
-        const title = document.createElement("b");
-        title.textContent = name;
+const onlineDot = document.createElement("span");
 
-        const number = document.createElement("small");
-        number.textContent = phone || "Number unavailable";
+onlineDot.style.cssText = `
+  position:absolute;
+  right:0;
+  bottom:0;
+  width:12px;
+  height:12px;
+  border-radius:50%;
+  background:#16a765;
+  border:2px solid white;
+  display:none;
+`;
 
-        const preview = document.createElement("small");
-        preview.textContent =
-          chat.lastMessage || "Start a conversation";
+avatar.appendChild(onlineDot);
 
-        const time = document.createElement("small");
-        time.textContent = formatTime(chat.lastMessageAt);
+const presenceUnsubscribe = onSnapshot(
+  doc(db, "users", otherUid),
+  snapshot => {
+    const profile = snapshot.data() || {};
+    onlineDot.style.display =
+      profile.online === true ? "block" : "none";
+  }
+);
 
-        info.append(title, number, preview, time);
-        row.append(avatar, info);
-
-        row.onclick = () => {
-          openChat({
-            uid: otherUid,
-            phone,
-            displayName: name,
-            photoURL
-          });
-        };
 
         list.appendChild(row);
       }
