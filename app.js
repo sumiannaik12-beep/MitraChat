@@ -859,7 +859,7 @@ onAuthStateChanged(auth, async user => {
 
     renderSection("Chats");
 
-  } else {
+  } else {stopPresence();
     stopChatListeners();
     stopStatusListener();
 
