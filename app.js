@@ -794,6 +794,7 @@ function stopChatListeners() {
 
 $("logoutBtn").onclick = async () => {
   try {
+    stopPresence();
     stopChatListeners();
     stopStatusListener();
 
