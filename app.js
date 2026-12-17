@@ -58,10 +58,14 @@ let unsubPresence = null;
 let unsubChats = null;
 let unsubStatuses = null;
 
+let recentPresenceUnsubs = [];
+
 let statusTimer = null;
 let statusCache = [];
 
 let typingTimer = null;
+let presenceTimer = null;
+
 let currentChatId = null;
 let friendUid = null;
 let me = null;
@@ -72,43 +76,6 @@ let myProfile = {};
 
 
 /* SCREEN CONTROL */
-
-let presenceTimer = null;
-
-async function updateMyPresence(isOnline) {
-  if (!auth.currentUser) return;
-
-  try {
-    await setDoc(
-      doc(db, "users", auth.currentUser.uid),
-      {
-        online: isOnline,
-        lastSeen: serverTimestamp()
-      },
-      { merge: true }
-    );
-  } catch (error) {
-    console.error("Presence error:", error);
-  }
-}
-
-function startPresence() {
-  if (presenceTimer) clearInterval(presenceTimer);
-
-  updateMyPresence(true);
-
-  presenceTimer = setInterval(() => {
-    updateMyPresence(true);
-  }, 30000);
-}
-
-function stopPresence() {
-  if (presenceTimer) clearInterval(presenceTimer);
-  presenceTimer = null;
-  updateMyPresence(false);
-}
-
-window.addEventListener("pagehide", stopPresence);
 
 function show(which) {
   [
@@ -127,12 +94,63 @@ function show(which) {
   });
 }
 
-
 function showHomeMessage(message) {
   if ($("homeMsg")) {
     $("homeMsg").textContent = message;
   }
 }
+
+
+/* PRESENCE SYSTEM */
+
+async function updateMyPresence(isOnline) {
+  if (!auth.currentUser) return;
+
+  try {
+    const presenceData = isOnline
+      ? {
+          online: true,
+          lastActive: serverTimestamp()
+        }
+      : {
+          online: false,
+          lastSeen: serverTimestamp()
+        };
+
+    await setDoc(
+      doc(db, "users", auth.currentUser.uid),
+      presenceData,
+      { merge: true }
+    );
+
+  } catch (error) {
+    console.error("Presence error:", error);
+  }
+}
+
+function startPresence() {
+  if (presenceTimer) {
+    clearInterval(presenceTimer);
+  }
+
+  updateMyPresence(true);
+
+  presenceTimer = setInterval(() => {
+    updateMyPresence(true);
+  }, 30000);
+}
+
+function stopPresence() {
+  if (presenceTimer) {
+    clearInterval(presenceTimer);
+  }
+
+  presenceTimer = null;
+
+  updateMyPresence(false);
+}
+
+window.addEventListener("pagehide", stopPresence);
 
 
 /* SAFE PHOTO URL */
@@ -146,6 +164,7 @@ function validPhotoURL(value) {
     if (url.protocol !== "https:") return "";
 
     return url.href;
+
   } catch {
     return "";
   }
@@ -156,7 +175,6 @@ function validPhotoURL(value) {
 
 function createAvatar(photoURL, fallback = "👤") {
   const avatar = document.createElement("div");
-
   avatar.className = "avatar";
 
   const safeURL = validPhotoURL(photoURL);
@@ -180,6 +198,7 @@ function createAvatar(photoURL, fallback = "👤") {
     };
 
     avatar.appendChild(image);
+
   } else {
     avatar.textContent = fallback;
   }
@@ -222,13 +241,14 @@ function updateHomeAvatar(photoURL) {
     };
 
     element.appendChild(image);
+
   } else {
     element.textContent = "👤";
   }
 }
 
 
-/* NAVIGATION VIEW */
+/* NAVIGATION */
 
 function getFeatureView() {
   let view = $("featureView");
@@ -251,11 +271,14 @@ function getFeatureView() {
   return view;
 }
 
-
 function setActiveNavigation(section) {
   document.querySelectorAll(".wa-tab").forEach(button => {
     const label = button.textContent.trim();
-    button.classList.toggle("active", label === section);
+
+    button.classList.toggle(
+      "active",
+      label === section
+    );
   });
 
   document.querySelectorAll(".bottom-tab").forEach(button => {
@@ -271,7 +294,38 @@ function setActiveNavigation(section) {
 }
 
 
-/* STOP STATUS LISTENER */
+/* CLEANUP LISTENERS */
+
+function stopChatListeners() {
+  if (unsubscribe) unsubscribe();
+  if (unsubTyping) unsubTyping();
+  if (unsubPresence) unsubPresence();
+
+  unsubscribe = null;
+  unsubTyping = null;
+  unsubPresence = null;
+}
+
+function stopRecentPresenceListeners() {
+  recentPresenceUnsubs.forEach(unsubscribe => {
+    try {
+      unsubscribe();
+    } catch (error) {
+      console.error("Presence cleanup error:", error);
+    }
+  });
+
+  recentPresenceUnsubs = [];
+}
+
+function stopRecentChatsListener() {
+  if (unsubChats) {
+    unsubChats();
+    unsubChats = null;
+  }
+
+  stopRecentPresenceListeners();
+}
 
 function stopStatusListener() {
   if (unsubStatuses) {
@@ -288,7 +342,7 @@ function stopStatusListener() {
 }
 
 
-/* STATUS TIME */
+/* STATUS HELPERS */
 
 function statusTime(timestamp) {
   if (!timestamp || !timestamp.toDate) {
@@ -304,7 +358,7 @@ function statusTime(timestamp) {
 }
 
 
-/* RENDER STATUS CARDS */
+/* RENDER STATUS */
 
 function renderStatusCards(list) {
   if (!list) return;
@@ -319,6 +373,7 @@ function renderStatusCards(list) {
     .sort((a, b) => {
       const timeA = a.createdAt?.toMillis?.() || 0;
       const timeB = b.createdAt?.toMillis?.() || 0;
+
       return timeB - timeA;
     });
 
@@ -376,11 +431,13 @@ function renderStatusCards(list) {
     name.textContent = status.name || "MitraChat user";
 
     const time = document.createElement("small");
+
     time.style.cssText = `
       display:block;
       color:#8490a2;
       margin-top:4px;
     `;
+
     time.textContent = statusTime(status.createdAt);
 
     nameArea.append(name, time);
@@ -404,7 +461,7 @@ function renderStatusCards(list) {
 }
 
 
-/* UPDATES / TEXT STATUS */
+/* UPDATES SECTION */
 
 function renderUpdates(featureView) {
   featureView.innerHTML = `
@@ -497,11 +554,6 @@ function renderUpdates(featureView) {
       return;
     }
 
-    if (text.length > 500) {
-      message.textContent = "Maximum 500 characters allowed.";
-      return;
-    }
-
     try {
       button.disabled = true;
       button.textContent = "Sharing...";
@@ -531,9 +583,6 @@ function renderUpdates(featureView) {
     }
   };
 
-
-  /* LIVE STATUS LISTENER */
-
   const statusQuery = query(
     collection(db, "statuses"),
     where("expiresAt", ">", Timestamp.now())
@@ -553,14 +602,10 @@ function renderUpdates(featureView) {
 
     error => {
       console.error("Status listener error:", error);
-
       list.textContent =
         "Could not load statuses: " + error.message;
     }
   );
-
-
-  /* HIDE EXPIRED STATUSES */
 
   statusTimer = setInterval(() => {
     if (currentSection === "Updates") {
@@ -578,6 +623,10 @@ function renderSection(section) {
   currentSection = section;
 
   stopStatusListener();
+
+  if (section !== "Chats") {
+    stopRecentPresenceListeners();
+  }
 
   const chatContent = document.querySelector(".wa-content");
   const featureView = getFeatureView();
@@ -692,7 +741,6 @@ function getRecaptcha() {
   return recaptchaVerifier;
 }
 
-
 function resetRecaptcha() {
   if (recaptchaVerifier) {
     try {
@@ -706,114 +754,103 @@ function resetRecaptcha() {
 
 /* SEND OTP */
 
-$("sendBtn").onclick = async () => {
-  const phone = $("phone").value.trim();
+if ($("sendBtn")) {
+  $("sendBtn").onclick = async () => {
+    const phone = $("phone").value.trim();
 
-  if (!/^\+[1-9]\d{7,14}$/.test(phone)) {
-    $("msg").textContent =
-      "Country code ke saath number likho. Example: +919876543210";
-    return;
-  }
+    if (!/^\+[1-9]\d{7,14}$/.test(phone)) {
+      $("msg").textContent =
+        "Country code ke saath number likho. Example: +919876543210";
+      return;
+    }
 
-  try {
-    $("sendBtn").disabled = true;
-    $("msg").textContent = "Sending OTP...";
+    try {
+      $("sendBtn").disabled = true;
+      $("msg").textContent = "Sending OTP...";
 
-    confirmation = await signInWithPhoneNumber(
-      auth,
-      phone,
-      getRecaptcha()
-    );
+      confirmation = await signInWithPhoneNumber(
+        auth,
+        phone,
+        getRecaptcha()
+      );
 
-    $("otp").style.display = "block";
-    $("verifyBtn").style.display = "block";
+      $("otp").style.display = "block";
+      $("verifyBtn").style.display = "block";
 
-    $("msg").textContent =
-      "OTP sent successfully. Enter your OTP.";
+      $("msg").textContent =
+        "OTP sent successfully. Enter your OTP.";
 
-  } catch (error) {
-    console.error("OTP error:", error);
+    } catch (error) {
+      console.error("OTP error:", error);
 
-    $("msg").textContent =
-      "OTP error: " + error.message;
+      $("msg").textContent =
+        "OTP error: " + error.message;
 
-    resetRecaptcha();
+      resetRecaptcha();
 
-  } finally {
-    $("sendBtn").disabled = false;
-  }
-};
+    } finally {
+      $("sendBtn").disabled = false;
+    }
+  };
+}
 
 
 /* VERIFY OTP */
 
-$("verifyBtn").onclick = async () => {
-  if (!confirmation) {
-    $("msg").textContent = "Please request OTP first.";
-    return;
-  }
+if ($("verifyBtn")) {
+  $("verifyBtn").onclick = async () => {
+    if (!confirmation) {
+      $("msg").textContent = "Please request OTP first.";
+      return;
+    }
 
-  const otp = $("otp").value.trim();
+    const otp = $("otp").value.trim();
 
-  if (!/^\d{6}$/.test(otp)) {
-    $("msg").textContent = "Please enter the 6-digit OTP.";
-    return;
-  }
+    if (!/^\d{6}$/.test(otp)) {
+      $("msg").textContent = "Please enter the 6-digit OTP.";
+      return;
+    }
 
-  try {
-    $("verifyBtn").disabled = true;
-    $("msg").textContent = "Verifying OTP...";
+    try {
+      $("verifyBtn").disabled = true;
+      $("msg").textContent = "Verifying OTP...";
 
-    await confirmation.confirm(otp);
+      await confirmation.confirm(otp);
 
-    $("msg").textContent = "Login successful.";
+      $("msg").textContent = "Login successful.";
 
-  } catch (error) {
-    console.error("Verify error:", error);
+    } catch (error) {
+      console.error("Verify error:", error);
 
-    $("msg").textContent =
-      "OTP error: " + error.message;
+      $("msg").textContent =
+        "OTP error: " + error.message;
 
-  } finally {
-    $("verifyBtn").disabled = false;
-  }
-};
-
-
-/* STOP CHAT LISTENERS */
-
-
-function stopChatListeners() {
-  if (unsubscribe) unsubscribe();
-  if (unsubTyping) unsubTyping();
-  if (unsubPresence) unsubPresence();
-
-  unsubscribe = null;
-  unsubTyping = null;
-  unsubPresence = null;
+    } finally {
+      $("verifyBtn").disabled = false;
+    }
+  };
 }
-
 
 
 /* LOGOUT */
 
-$("logoutBtn").onclick = async () => {
-  try {
-    stopPresence();
-    stopChatListeners();
-    stopStatusListener();
+if ($("logoutBtn")) {
+  $("logoutBtn").onclick = async () => {
+    try {
+      stopPresence();
+      stopChatListeners();
+      stopStatusListener();
+      stopRecentChatsListener();
 
-    if (unsubChats) {
-      unsubChats();
-      unsubChats = null;
+      clearTimeout(typingTimer);
+
+      await signOut(auth);
+
+    } catch (error) {
+      showHomeMessage(error.message);
     }
-
-    await signOut(auth);
-
-  } catch (error) {
-    showHomeMessage(error.message);
-  }
-};
+  };
+}
 
 
 /* AUTH STATE */
@@ -825,7 +862,9 @@ onAuthStateChanged(auth, async user => {
     startPresence();
     show("homeBox");
 
-    $("myNum").textContent = user.phoneNumber || "";
+    if ($("myNum")) {
+      $("myNum").textContent = user.phoneNumber || "";
+    }
 
     try {
       const userRef = doc(db, "users", user.uid);
@@ -840,17 +879,25 @@ onAuthStateChanged(auth, async user => {
 
       myProfile = profile;
 
-      $("homeName").textContent =
-        profile.displayName || "Welcome back!";
+      if ($("homeName")) {
+        $("homeName").textContent =
+          profile.displayName || "Welcome back!";
+      }
 
-      $("displayName").value =
-        profile.displayName || "";
+      if ($("displayName")) {
+        $("displayName").value =
+          profile.displayName || "";
+      }
 
-      $("about").value =
-        profile.about || "";
+      if ($("about")) {
+        $("about").value =
+          profile.about || "";
+      }
 
-      $("profilePhone").textContent =
-        user.phoneNumber || "";
+      if ($("profilePhone")) {
+        $("profilePhone").textContent =
+          user.phoneNumber || "";
+      }
 
       updateHomeAvatar(profile.photoURL || "");
 
@@ -864,14 +911,11 @@ onAuthStateChanged(auth, async user => {
 
     renderSection("Chats");
 
-  } else {stopPresence();
+  } else {
+    stopPresence();
     stopChatListeners();
     stopStatusListener();
-
-    if (unsubChats) {
-      unsubChats();
-      unsubChats = null;
-    }
+    stopRecentChatsListener();
 
     currentChatId = null;
     friendUid = null;
@@ -888,19 +932,14 @@ function chatDoc() {
   return doc(db, "chats", currentChatId);
 }
 
-
 function formatTime(timestamp) {
   if (!timestamp || !timestamp.toDate) return "";
 
-  return timestamp.toDate().toLocaleTimeString(
-    [],
-    {
-      hour: "2-digit",
-      minute: "2-digit"
-    }
-  );
+  return timestamp.toDate().toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit"
+  });
 }
-
 
 function setTyping(flag) {
   if (!me || !currentChatId) return;
@@ -922,6 +961,8 @@ async function openChat(friend) {
 
   stopChatListeners();
 
+  clearTimeout(typingTimer);
+
   showHomeMessage("");
 
   friendUid = friend.uid;
@@ -930,6 +971,8 @@ async function openChat(friend) {
     me.uid,
     friend.uid
   ].sort().join("_");
+
+  const openingChatId = currentChatId;
 
   let friendName =
     friend.displayName ||
@@ -954,84 +997,94 @@ async function openChat(friend) {
     console.error("Friend profile error:", error);
   }
 
+  if (currentChatId !== openingChatId) return;
+
   $("chatWith").textContent = friendName;
-  
-let presenceLabel = document.getElementById("friendPresence");
 
-if (!presenceLabel) {
-  presenceLabel = document.createElement("small");
-  presenceLabel.id = "friendPresence";
-  presenceLabel.style.cssText = `
-    display:block;
-    font-size:12px;
-    margin-top:3px;
-    color:#8490a2;
-  `;
+  let presenceLabel = $("friendPresence");
 
-  $("chatWith").insertAdjacentElement(
-    "afterend",
-    presenceLabel
-  );
-}
+  if (!presenceLabel) {
+    presenceLabel = document.createElement("small");
+    presenceLabel.id = "friendPresence";
 
-presenceLabel.textContent = "Checking status...";
-
-unsubPresence = onSnapshot(
-  doc(db, "users", friend.uid),
-  snapshot => {
-    const profile = snapshot.data() || {};
-
-    if (profile.online === true) {
-      presenceLabel.textContent = "● Online";
-      presenceLabel.style.color = "#16a765";
-    } else {
-      const lastSeen = profile.lastSeen?.toDate?.();
-
-      presenceLabel.textContent = lastSeen
-        ? "Last seen " + lastSeen.toLocaleString([], {
-            day: "numeric",
-            month: "short",
-            hour: "2-digit",
-            minute: "2-digit"
-          })
-        : "Offline";
-
-      presenceLabel.style.color = "#8490a2";
-    }
-  },
-  error => {
-    console.error("Presence listener error:", error);
-    presenceLabel.textContent = "";
-  }
-);
-
-const chatAvatar = document.querySelector(".chat-avatar");
-
-if (chatAvatar) {
-  chatAvatar.innerHTML = "";
-
-  const safePhoto = validPhotoURL(friendPhoto);
-
-  if (safePhoto) {
-    const img = document.createElement("img");
-    img.src = safePhoto;
-    img.alt = friendName;
-    img.style.cssText = `
-      width:100%;
-      height:100%;
-      object-fit:cover;
-      border-radius:50%;
+    presenceLabel.style.cssText = `
+      display:block;
+      font-size:12px;
+      margin-top:3px;
+      color:#8490a2;
     `;
 
-    img.onerror = () => {
-      chatAvatar.textContent = "👤";
-    };
-
-    chatAvatar.appendChild(img);
-  } else {
-    chatAvatar.textContent = "👤";
+    $("chatWith").insertAdjacentElement(
+      "afterend",
+      presenceLabel
+    );
   }
-}
+
+  presenceLabel.textContent = "Checking status...";
+
+  unsubPresence = onSnapshot(
+    doc(db, "users", friend.uid),
+
+    snapshot => {
+      const profile = snapshot.data() || {};
+
+      if (profile.online === true) {
+        presenceLabel.textContent = "● Online";
+        presenceLabel.style.color = "#16a765";
+
+      } else {
+        const lastSeen = profile.lastSeen?.toDate?.();
+
+        presenceLabel.textContent = lastSeen
+          ? "Last seen " + lastSeen.toLocaleString([], {
+              day: "numeric",
+              month: "short",
+              hour: "2-digit",
+              minute: "2-digit"
+            })
+          : "Offline";
+
+        presenceLabel.style.color = "#8490a2";
+      }
+    },
+
+    error => {
+      console.error("Presence listener error:", error);
+      presenceLabel.textContent = "";
+    }
+  );
+
+  const chatAvatar = document.querySelector(".chat-avatar");
+
+  if (chatAvatar) {
+    chatAvatar.innerHTML = "";
+
+    const safePhoto = validPhotoURL(friendPhoto);
+
+    if (safePhoto) {
+      const img = document.createElement("img");
+
+      img.src = safePhoto;
+      img.alt = friendName;
+
+      img.style.cssText = `
+        width:100%;
+        height:100%;
+        object-fit:cover;
+        border-radius:50%;
+      `;
+
+      img.onerror = () => {
+        chatAvatar.textContent = "👤";
+      };
+
+      chatAvatar.appendChild(img);
+
+    } else {
+      chatAvatar.textContent = "👤";
+    }
+  }
+
   $("typing").textContent = "";
   $("messages").innerHTML = "";
   $("msgInput").value = "";
@@ -1063,8 +1116,7 @@ if (chatAvatar) {
     return;
   }
 
-
-  /* LIVE MESSAGES */
+  if (currentChatId !== openingChatId) return;
 
   const messagesQuery = query(
     collection(db, "chats", currentChatId, "messages"),
@@ -1090,7 +1142,9 @@ if (chatAvatar) {
         }
 
         const div = document.createElement("div");
-        div.className = "msg " + (mine ? "me" : "them");
+
+        div.className =
+          "msg " + (mine ? "me" : "them");
 
         const messageText = document.createElement("span");
         messageText.textContent = message.text || "";
@@ -1127,9 +1181,6 @@ if (chatAvatar) {
     }
   );
 
-
-  /* TYPING STATUS */
-
   unsubTyping = onSnapshot(
     chatDoc(),
 
@@ -1153,7 +1204,11 @@ async function sendMessage() {
   if (!me || !currentChatId || !friendUid) return;
 
   const messageText = $("msgInput").value.trim();
+
   if (!messageText) return;
+
+  const sendingChatId = currentChatId;
+  const sendingFriendUid = friendUid;
 
   $("msgSend").disabled = true;
   $("msgInput").value = "";
@@ -1163,7 +1218,7 @@ async function sendMessage() {
 
   try {
     await addDoc(
-      collection(db, "chats", currentChatId, "messages"),
+      collection(db, "chats", sendingChatId, "messages"),
       {
         text: messageText,
         from: me.uid,
@@ -1173,9 +1228,9 @@ async function sendMessage() {
     );
 
     await setDoc(
-      chatDoc(),
+      doc(db, "chats", sendingChatId),
       {
-        participants: [me.uid, friendUid],
+        participants: [me.uid, sendingFriendUid],
         lastMessage: messageText,
         lastSender: me.uid,
         lastMessageAt: serverTimestamp()
@@ -1186,53 +1241,61 @@ async function sendMessage() {
   } catch (error) {
     console.error("Send message error:", error);
 
-    $("msgInput").value = messageText;
-    $("typing").textContent = "Message not sent";
+    if (currentChatId === sendingChatId) {
+      $("msgInput").value = messageText;
+      $("typing").textContent = "Message not sent";
+    }
 
   } finally {
     $("msgSend").disabled = false;
-    $("msgInput").focus();
+
+    if (currentChatId === sendingChatId) {
+      $("msgInput").focus();
+    }
   }
 }
 
+if ($("msgSend")) {
+  $("msgSend").onclick = sendMessage;
+}
 
-$("msgSend").onclick = sendMessage;
+if ($("msgInput")) {
+  $("msgInput").addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      sendMessage();
+    }
+  });
 
-$("msgInput").addEventListener("keydown", event => {
-  if (event.key === "Enter") {
-    event.preventDefault();
-    sendMessage();
-  }
-});
+  $("msgInput").oninput = () => {
+    if (!currentChatId) return;
 
+    setTyping(true);
+    clearTimeout(typingTimer);
 
-/* TYPING INDICATOR */
-
-$("msgInput").oninput = () => {
-  if (!currentChatId) return;
-
-  setTyping(true);
-  clearTimeout(typingTimer);
-
-  typingTimer = setTimeout(() => {
-    setTyping(false);
-  }, 2000);
-};
+    typingTimer = setTimeout(() => {
+      setTyping(false);
+    }, 2000);
+  };
+}
 
 
 /* BACK FROM CHAT */
 
-$("backBtn").onclick = () => {
-  clearTimeout(typingTimer);
-  setTyping(false);
-  stopChatListeners();
+if ($("backBtn")) {
+  $("backBtn").onclick = () => {
+    clearTimeout(typingTimer);
+    setTyping(false);
 
-  currentChatId = null;
-  friendUid = null;
+    stopChatListeners();
 
-  show("homeBox");
-  renderSection("Chats");
-};
+    currentChatId = null;
+    friendUid = null;
+
+    show("homeBox");
+    renderSection("Chats");
+  };
+}
 
 
 /* RECENT CHATS */
@@ -1245,6 +1308,8 @@ function loadRecentChats() {
     unsubChats = null;
   }
 
+  stopRecentPresenceListeners();
+
   const recentQuery = query(
     collection(db, "chats"),
     where("participants", "array-contains", me.uid)
@@ -1255,12 +1320,17 @@ function loadRecentChats() {
 
     async snapshot => {
       const list = $("contactList");
+
       if (!list || currentSection !== "Chats") return;
 
+      stopRecentPresenceListeners();
       list.innerHTML = "";
 
       const chats = snapshot.docs
-        .map(d => ({ id: d.id, ...d.data() }))
+        .map(d => ({
+          id: d.id,
+          ...d.data()
+        }))
         .filter(chat =>
           chat.participants &&
           chat.participants.length === 2
@@ -1268,11 +1338,13 @@ function loadRecentChats() {
         .sort((a, b) => {
           const timeA = a.lastMessageAt?.toMillis?.() || 0;
           const timeB = b.lastMessageAt?.toMillis?.() || 0;
+
           return timeB - timeA;
         });
 
       if (!chats.length) {
         const empty = document.createElement("p");
+
         empty.className = "note";
         empty.textContent =
           "No conversations yet. Find friends to start chatting.";
@@ -1282,18 +1354,23 @@ function loadRecentChats() {
       }
 
       const heading = document.createElement("div");
+
       heading.className = "section";
       heading.textContent = "Recent conversations";
+
       list.appendChild(heading);
 
       for (const chat of chats) {
+        if (currentSection !== "Chats") return;
+
         const otherUid = chat.participants.find(
           uid => uid !== me.uid
         );
 
         if (!otherUid) continue;
 
-        let phone = chat.participantPhones?.[otherUid] || "";
+        let phone =
+          chat.participantPhones?.[otherUid] || "";
 
         let name =
           chat.participantNames?.[otherUid] ||
@@ -1322,40 +1399,75 @@ function loadRecentChats() {
         if (currentSection !== "Chats") return;
 
         const row = document.createElement("div");
+
         row.className = "contact";
         row.dataset.search =
           (name + " " + phone).toLowerCase();
 
-      
-const avatar = createAvatar(photoURL);
+        const avatar = createAvatar(photoURL);
+        avatar.style.position = "relative";
 
-avatar.style.position = "relative";
+        const onlineDot = document.createElement("span");
 
-const onlineDot = document.createElement("span");
+        onlineDot.style.cssText = `
+          position:absolute;
+          right:0;
+          bottom:0;
+          width:12px;
+          height:12px;
+          border-radius:50%;
+          background:#16a765;
+          border:2px solid white;
+          display:none;
+        `;
 
-onlineDot.style.cssText = `
-  position:absolute;
-  right:0;
-  bottom:0;
-  width:12px;
-  height:12px;
-  border-radius:50%;
-  background:#16a765;
-  border:2px solid white;
-  display:none;
-`;
+        avatar.appendChild(onlineDot);
 
-avatar.appendChild(onlineDot);
+        const presenceUnsubscribe = onSnapshot(
+          doc(db, "users", otherUid),
 
-const presenceUnsubscribe = onSnapshot(
-  doc(db, "users", otherUid),
-  snapshot => {
-    const profile = snapshot.data() || {};
-    onlineDot.style.display =
-      profile.online === true ? "block" : "none";
-  }
-);
+          profileSnap => {
+            const profile = profileSnap.data() || {};
 
+            onlineDot.style.display =
+              profile.online === true ? "block" : "none";
+          },
+
+          error => {
+            console.error("Friend presence error:", error);
+          }
+        );
+
+        recentPresenceUnsubs.push(presenceUnsubscribe);
+
+        const info = document.createElement("div");
+        info.className = "info";
+
+        const title = document.createElement("b");
+        title.textContent = name;
+
+        const number = document.createElement("small");
+        number.textContent = phone || "Number unavailable";
+
+        const preview = document.createElement("small");
+        preview.textContent =
+          chat.lastMessage || "Start a conversation";
+
+        const time = document.createElement("small");
+        time.textContent = formatTime(chat.lastMessageAt);
+
+        info.append(title, number, preview, time);
+
+        row.append(avatar, info);
+
+        row.onclick = () => {
+          openChat({
+            uid: otherUid,
+            phone,
+            displayName: name,
+            photoURL
+          });
+        };
 
         list.appendChild(row);
       }
@@ -1402,7 +1514,6 @@ function inviteText() {
     location.href.split("#")[0];
 }
 
-
 async function shareInvite() {
   const text = inviteText();
 
@@ -1430,8 +1541,9 @@ async function shareInvite() {
   }
 }
 
-$("inviteBtn").onclick = shareInvite;
-
+if ($("inviteBtn")) {
+  $("inviteBtn").onclick = shareInvite;
+}
 
 function inviteBySms(number) {
   location.href =
@@ -1467,10 +1579,19 @@ function normalize(number) {
 
 /* CONTACT ROW */
 
-function addRow(parent, name, phone, onTap, inviteNumber, photoURL = "") {
+function addRow(
+  parent,
+  name,
+  phone,
+  onTap,
+  inviteNumber,
+  photoURL = ""
+) {
   const row = document.createElement("div");
+
   row.className = "contact";
-  row.dataset.search = (name + " " + phone).toLowerCase();
+  row.dataset.search =
+    (name + " " + phone).toLowerCase();
 
   const avatar = createAvatar(photoURL);
 
@@ -1488,6 +1609,7 @@ function addRow(parent, name, phone, onTap, inviteNumber, photoURL = "") {
 
   if (inviteNumber) {
     const button = document.createElement("button");
+
     button.className = "inv";
     button.textContent = "Invite";
 
@@ -1497,6 +1619,7 @@ function addRow(parent, name, phone, onTap, inviteNumber, photoURL = "") {
     };
 
     row.appendChild(button);
+
   } else {
     row.onclick = onTap;
   }
@@ -1507,144 +1630,152 @@ function addRow(parent, name, phone, onTap, inviteNumber, photoURL = "") {
 
 /* FIND FRIENDS */
 
-$("contactsBtn").onclick = async () => {
-  if (contactsPickerBusy) {
-    showHomeMessage("Contacts already opening. Please wait.");
-    return;
-  }
-
-  if (
-    !navigator.contacts ||
-    typeof navigator.contacts.select !== "function"
-  ) {
-    showHomeMessage(
-      "Contacts feature supported nahi hai. Android Chrome mein try karo."
-    );
-    return;
-  }
-
-  contactsPickerBusy = true;
-  $("contactsBtn").disabled = true;
-
-  try {
-    showHomeMessage("Opening contacts...");
-
-    const picked = await navigator.contacts.select(
-      ["name", "tel"],
-      { multiple: true }
-    );
-
-    if (!picked || !picked.length) {
-      showHomeMessage("No contacts selected.");
+if ($("contactsBtn")) {
+  $("contactsBtn").onclick = async () => {
+    if (contactsPickerBusy) {
+      showHomeMessage("Contacts already opening. Please wait.");
       return;
     }
 
-    const names = {};
-
-    picked.forEach(contact => {
-      (contact.tel || []).forEach(number => {
-        const phone = normalize(number);
-
-        if (phone && phone !== me.phoneNumber) {
-          names[phone] =
-            (contact.name && contact.name[0]) || phone;
-        }
-      });
-    });
-
-    const numbers = Object.keys(names);
-
-    if (!numbers.length) {
-      showHomeMessage("No valid phone numbers found.");
+    if (
+      !navigator.contacts ||
+      typeof navigator.contacts.select !== "function"
+    ) {
+      showHomeMessage(
+        "Contacts feature supported nahi hai. Android Chrome mein try karo."
+      );
       return;
     }
 
-    showHomeMessage("Checking MitraChat users...");
+    contactsPickerBusy = true;
+    $("contactsBtn").disabled = true;
 
-    const onApp = new Set();
-    const members = [];
+    try {
+      showHomeMessage("Opening contacts...");
 
-    for (let i = 0; i < numbers.length; i += 10) {
-      const chunk = numbers.slice(i, i + 10);
-
-      const result = await getDocs(
-        query(
-          collection(db, "users"),
-          where("phone", "in", chunk)
-        )
+      const picked = await navigator.contacts.select(
+        ["name", "tel"],
+        { multiple: true }
       );
 
-      result.forEach(d => {
-        const user = d.data();
+      if (!picked || !picked.length) {
+        showHomeMessage("No contacts selected.");
+        return;
+      }
 
-        if (user.uid !== me.uid && user.phone) {
-          onApp.add(user.phone);
-          members.push(user);
-        }
+      const names = {};
+
+      picked.forEach(contact => {
+        (contact.tel || []).forEach(number => {
+          const phone = normalize(number);
+
+          if (phone && phone !== me.phoneNumber) {
+            names[phone] =
+              (contact.name && contact.name[0]) || phone;
+          }
+        });
       });
-    }
 
-    const list = $("contactList");
-    list.innerHTML = "";
+      const numbers = Object.keys(names);
 
-    if (members.length) {
-      const heading = document.createElement("div");
-      heading.className = "section";
-      heading.textContent = "On MitraChat";
-      list.appendChild(heading);
+      if (!numbers.length) {
+        showHomeMessage("No valid phone numbers found.");
+        return;
+      }
 
-      members.forEach(user => {
-        addRow(
-          list,
-          user.displayName || names[user.phone] || user.phone,
-          user.phone,
-          () => openChat(user),
-          null,
-          user.photoURL || ""
+      showHomeMessage("Checking MitraChat users...");
+
+      const onApp = new Set();
+      const members = [];
+
+      for (let i = 0; i < numbers.length; i += 10) {
+        const chunk = numbers.slice(i, i + 10);
+
+        const result = await getDocs(
+          query(
+            collection(db, "users"),
+            where("phone", "in", chunk)
+          )
         );
-      });
+
+        result.forEach(d => {
+          const user = d.data();
+
+          if (user.uid !== me.uid && user.phone) {
+            onApp.add(user.phone);
+            members.push(user);
+          }
+        });
+      }
+
+      const list = $("contactList");
+      list.innerHTML = "";
+
+      if (members.length) {
+        const heading = document.createElement("div");
+
+        heading.className = "section";
+        heading.textContent = "On MitraChat";
+
+        list.appendChild(heading);
+
+        members.forEach(user => {
+          addRow(
+            list,
+            user.displayName || names[user.phone] || user.phone,
+            user.phone,
+            () => openChat(user),
+            null,
+            user.photoURL || ""
+          );
+        });
+      }
+
+      const others = numbers.filter(
+        number => !onApp.has(number)
+      );
+
+      if (others.length) {
+        const heading = document.createElement("div");
+
+        heading.className = "section";
+        heading.textContent = "Invite to MitraChat";
+
+        list.appendChild(heading);
+
+        others.forEach(number => {
+          addRow(
+            list,
+            names[number],
+            number,
+            null,
+            number
+          );
+        });
+      }
+
+      showHomeMessage(
+        members.length + " friend(s) found on MitraChat."
+      );
+
+      applyChatSearch();
+
+    } catch (error) {
+      console.error("Contacts error:", error);
+
+      showHomeMessage(
+        error.message &&
+        error.message.includes("already in use")
+          ? "Contacts are already opening. Wait a moment and try again."
+          : "Contacts error: " + error.message
+      );
+
+    } finally {
+      contactsPickerBusy = false;
+      $("contactsBtn").disabled = false;
     }
-
-    const others = numbers.filter(number => !onApp.has(number));
-
-    if (others.length) {
-      const heading = document.createElement("div");
-      heading.className = "section";
-      heading.textContent = "Invite to MitraChat";
-      list.appendChild(heading);
-
-      others.forEach(number => {
-        addRow(
-          list,
-          names[number],
-          number,
-          null,
-          number
-        );
-      });
-    }
-
-    showHomeMessage(
-      members.length + " friend(s) found on MitraChat."
-    );
-
-    applyChatSearch();
-
-  } catch (error) {
-    console.error("Contacts error:", error);
-
-    showHomeMessage(
-      error.message &&
-      error.message.includes("already in use")
-        ? "Contacts are already opening. Wait a moment and try again."
-        : "Contacts error: " + error.message
-    );
-
-  } finally {
-    contactsPickerBusy = false;
-    $("contactsBtn").disabled = false;
-  }
-};
+  };
+}
 
 
 /* PROFILE PHOTO INPUT */
@@ -1701,12 +1832,16 @@ function setupProfilePhoto() {
   aboutField.insertAdjacentElement("afterend", wrapper);
 
   $("photoURL").addEventListener("input", () => {
-    const url = validPhotoURL($("photoURL").value.trim());
+    const url = validPhotoURL(
+      $("photoURL").value.trim()
+    );
+
     const preview = $("photoPreview");
 
     if (url) {
       preview.src = url;
       preview.style.display = "block";
+
     } else {
       preview.removeAttribute("src");
       preview.style.display = "none";
@@ -1715,41 +1850,47 @@ function setupProfilePhoto() {
 }
 
 
-/* PROFILE */
+/* OPEN PROFILE */
 
 function openProfile() {
   if (!me) return;
 
   setupProfilePhoto();
 
-  $("profilePhone").textContent = me.phoneNumber || "";
+  $("profilePhone").textContent =
+    me.phoneNumber || "";
+
   const profileAvatar = $("profileAvatar");
 
-if (profileAvatar) {
-  profileAvatar.innerHTML = "";
+  if (profileAvatar) {
+    profileAvatar.innerHTML = "";
 
-  const photo = validPhotoURL(myProfile.photoURL);
+    const photo = validPhotoURL(myProfile.photoURL);
 
-  if (photo) {
-    const img = document.createElement("img");
-    img.src = photo;
-    img.alt = "My profile";
-    img.style.cssText = `
-      width:100%;
-      height:100%;
-      object-fit:cover;
-      border-radius:50%;
-    `;
+    if (photo) {
+      const img = document.createElement("img");
 
-    img.onerror = () => {
+      img.src = photo;
+      img.alt = "My profile";
+
+      img.style.cssText = `
+        width:100%;
+        height:100%;
+        object-fit:cover;
+        border-radius:50%;
+      `;
+
+      img.onerror = () => {
+        profileAvatar.textContent = "👤";
+      };
+
+      profileAvatar.appendChild(img);
+
+    } else {
       profileAvatar.textContent = "👤";
-    };
-
-    profileAvatar.appendChild(img);
-  } else {
-    profileAvatar.textContent = "👤";
+    }
   }
-}
+
   $("profileMsg").textContent = "";
 
   $("displayName").value =
@@ -1766,80 +1907,87 @@ if (profileAvatar) {
   show("profileBox");
 }
 
-$("profileBtn").onclick = openProfile;
+if ($("profileBtn")) {
+  $("profileBtn").onclick = openProfile;
+}
 
-
-$("profileBackBtn").onclick = () => {
-  show("homeBox");
-  renderSection("Chats");
-};
+if ($("profileBackBtn")) {
+  $("profileBackBtn").onclick = () => {
+    show("homeBox");
+    renderSection("Chats");
+  };
+}
 
 
 /* SAVE PROFILE */
 
-$("saveProfileBtn").onclick = async () => {
-  if (!me) return;
+if ($("saveProfileBtn")) {
+  $("saveProfileBtn").onclick = async () => {
+    if (!me) return;
 
-  const name = $("displayName").value.trim();
-  const about = $("about").value.trim();
-  const photoURL = $("photoURL")?.value.trim() || "";
+    const name = $("displayName").value.trim();
+    const about = $("about").value.trim();
+    const photoURL = $("photoURL")?.value.trim() || "";
 
-  if (!name) {
-    $("profileMsg").textContent = "Please enter your name.";
-    return;
-  }
+    if (!name) {
+      $("profileMsg").textContent =
+        "Please enter your name.";
+      return;
+    }
 
-  if (photoURL && !validPhotoURL(photoURL)) {
-    $("profileMsg").textContent =
-      "Please enter a valid HTTPS photo URL.";
+    if (photoURL && !validPhotoURL(photoURL)) {
+      $("profileMsg").textContent =
+        "Please enter a valid HTTPS photo URL.";
+      return;
+    }
 
-    return;
-  }
+    try {
+      $("saveProfileBtn").disabled = true;
+      $("profileMsg").textContent = "Saving profile...";
 
-  try {
-    $("saveProfileBtn").disabled = true;
-    $("profileMsg").textContent = "Saving profile...";
+      const updatedProfile = {
+        uid: me.uid,
+        phone: me.phoneNumber || "",
+        displayName: name,
+        about,
+        photoURL: photoURL
+          ? validPhotoURL(photoURL)
+          : "",
+        updatedAt: serverTimestamp()
+      };
 
-    const updatedProfile = {
-      uid: me.uid,
-      phone: me.phoneNumber || "",
-      displayName: name,
-      about,
-      photoURL: photoURL ? validPhotoURL(photoURL) : "",
-      updatedAt: serverTimestamp()
-    };
+      await setDoc(
+        doc(db, "users", me.uid),
+        updatedProfile,
+        { merge: true }
+      );
 
-    await setDoc(
-      doc(db, "users", me.uid),
-      updatedProfile,
-      { merge: true }
-    );
+      myProfile = {
+        ...myProfile,
+        ...updatedProfile
+      };
 
-    myProfile = {
-      ...myProfile,
-      ...updatedProfile
-    };
+      $("homeName").textContent = name;
 
-    $("homeName").textContent = name;
+      updateHomeAvatar(myProfile.photoURL);
 
-    updateHomeAvatar(myProfile.photoURL);
+      $("profileMsg").textContent =
+        "Profile saved successfully!";
 
-    $("profileMsg").textContent =
-      "Profile saved successfully!";
+      show("homeBox");
+      renderSection("Chats");
 
-    show("homeBox");
-    renderSection("Chats");
+    } catch (error) {
+      console.error("Save profile error:", error);
 
-  } catch (error) {
-    console.error("Save profile error:", error);
+      $("profileMsg").textContent =
+        "Save error: " + error.message;
 
-    $("profileMsg").textContent =
-      "Save error: " + error.message;
-
-  } finally {
-    $("saveProfileBtn").disabled = false;
-  }
-};
+    } finally {
+      $("saveProfileBtn").disabled = false;
+    }
+  };
+}
 
 
 /* BOTTOM PROFILE */
@@ -1869,6 +2017,7 @@ if (headerSearchButton) {
 
     if (chatSearch) {
       chatSearch.focus();
+
       chatSearch.scrollIntoView({
         behavior: "smooth",
         block: "center"
@@ -1901,7 +2050,6 @@ function handleNavigation(button) {
     renderSection(label);
   }
 }
-
 
 document.querySelectorAll(".wa-tab, .bottom-tab").forEach(button => {
   button.addEventListener("click", event => {
