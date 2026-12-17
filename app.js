@@ -1628,6 +1628,33 @@ function openProfile() {
   setupProfilePhoto();
 
   $("profilePhone").textContent = me.phoneNumber || "";
+  const profileAvatar = $("profileAvatar");
+
+if (profileAvatar) {
+  profileAvatar.innerHTML = "";
+
+  const photo = validPhotoURL(myProfile.photoURL);
+
+  if (photo) {
+    const img = document.createElement("img");
+    img.src = photo;
+    img.alt = "My profile";
+    img.style.cssText = `
+      width:100%;
+      height:100%;
+      object-fit:cover;
+      border-radius:50%;
+    `;
+
+    img.onerror = () => {
+      profileAvatar.textContent = "👤";
+    };
+
+    profileAvatar.appendChild(img);
+  } else {
+    profileAvatar.textContent = "👤";
+  }
+}
   $("profileMsg").textContent = "";
 
   $("displayName").value =
