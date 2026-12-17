@@ -3,11 +3,13 @@
   --blue: #246bfe;
   --blue-dark: #1554df;
   --blue-light: #eaf1ff;
-  --bg: #f6f8fc;
+  --bg: #f2f6ff;
   --white: #ffffff;
   --text: #17243b;
   --muted: #8490a3;
-  --border: #e9edf4;
+  --border: rgba(210, 222, 245, .7);
+  --glass: rgba(255, 255, 255, .78);
+  --shadow: 0 8px 28px rgba(35, 79, 150, .09);
 }
 
 * {
@@ -30,6 +32,11 @@ button, input, textarea {
 button {
   border: 0;
   cursor: pointer;
+  transition: transform .18s ease, opacity .18s ease;
+}
+
+button:active {
+  transform: scale(.96);
 }
 
 .box {
@@ -66,7 +73,7 @@ button {
   font-size: 34px;
   font-weight: 800;
   background: linear-gradient(135deg, #4388ff, #1554df);
-  box-shadow: 0 10px 25px #246bfe35;
+  box-shadow: 0 10px 28px #246bfe40;
 }
 
 .auth-brand h1 {
@@ -112,7 +119,7 @@ input, textarea {
   width: 100%;
   padding: 15px;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 15px;
   background: white;
   color: var(--text);
   outline: none;
@@ -120,17 +127,18 @@ input, textarea {
 
 input:focus, textarea:focus {
   border-color: var(--blue);
-  box-shadow: 0 0 0 3px #246bfe18;
+  box-shadow: 0 0 0 4px #246bfe18;
 }
 
 #sendBtn, #verifyBtn, #saveProfileBtn {
   width: 100%;
   padding: 16px;
   margin-top: 16px;
-  border-radius: 14px;
+  border-radius: 15px;
   color: white;
   font-weight: 700;
   background: linear-gradient(120deg, #4388ff, #1554df);
+  box-shadow: 0 7px 18px #246bfe30;
 }
 
 button:disabled {
@@ -159,17 +167,24 @@ button:disabled {
   min-height: 100dvh;
   margin: auto;
   padding: 0 0 105px;
-  background: var(--bg);
+  background:
+    radial-gradient(circle at 10% 5%, #dceaff 0, transparent 30%),
+    var(--bg);
 }
 
 /* HEADER */
 
 .wa-header {
+  position: sticky;
+  top: 0;
+  z-index: 3;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 16px 18px;
-  background: white;
+  padding: 15px 18px;
+  background: rgba(255,255,255,.82);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
   border-bottom: 1px solid var(--border);
 }
 
@@ -206,7 +221,7 @@ button:disabled {
   place-items: center;
   border-radius: 13px;
   color: var(--text);
-  background: #f3f6fc;
+  background: #edf3ff;
   font-size: 23px;
 }
 
@@ -223,10 +238,11 @@ button:disabled {
   align-items: center;
   gap: 10px;
   margin: 14px 16px;
-  padding: 14px 17px;
-  border-radius: 17px;
+  padding: 16px 17px;
+  border-radius: 20px;
   background: linear-gradient(120deg, #4388ff, #1554df);
   color: white;
+  box-shadow: 0 9px 25px #246bfe30;
 }
 
 .wa-account .eyebrow {
@@ -263,7 +279,9 @@ button:disabled {
   justify-content: space-around;
   gap: 5px;
   padding: 0 8px;
-  background: white;
+  background: rgba(255,255,255,.8);
+  backdrop-filter: blur(15px);
+  -webkit-backdrop-filter: blur(15px);
   border-bottom: 1px solid var(--border);
 }
 
@@ -335,9 +353,10 @@ button:disabled {
   gap: 10px;
   padding: 0 14px;
   height: 47px;
-  border-radius: 14px;
+  border-radius: 15px;
   background: white;
   border: 1px solid var(--border);
+  box-shadow: 0 4px 15px #244b8010;
   color: var(--muted);
 }
 
@@ -365,8 +384,8 @@ button:disabled {
 .wa-friend-actions button {
   flex: 1;
   padding: 12px;
-  border-radius: 13px;
-  background: white;
+  border-radius: 14px;
+  background: var(--glass);
   border: 1px solid var(--border);
   color: var(--blue);
   font-size: 12px;
@@ -409,21 +428,24 @@ button:disabled {
   font-weight: 800;
 }
 
-/* EXISTING CONTACT ROWS */
+/* CONTACT ROWS */
 
 .contact {
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 12px 10px;
-  border-radius: 15px;
-  background: white;
+  border-radius: 16px;
+  background: rgba(255,255,255,.9);
   border: 1px solid var(--border);
+  box-shadow: 0 3px 12px #244b8009;
   cursor: pointer;
+  transition: background .2s ease, transform .2s ease;
 }
 
 .contact:active {
   background: var(--blue-light);
+  transform: scale(.99);
 }
 
 .avatar {
@@ -476,7 +498,7 @@ button:disabled {
   border-radius: 18px;
   color: white;
   background: linear-gradient(135deg, #4388ff, #1554df);
-  box-shadow: 0 7px 20px #246bfe50;
+  box-shadow: 0 8px 22px #246bfe55;
   font-size: 25px;
 }
 
@@ -494,8 +516,11 @@ button:disabled {
   justify-content: space-around;
   padding: 10px 3px;
   padding-bottom: max(10px, env(safe-area-inset-bottom));
-  background: white;
+  background: rgba(255,255,255,.84);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
   border-top: 1px solid var(--border);
+  box-shadow: 0 -5px 20px #244b800b;
 }
 
 .bottom-tab {
@@ -560,6 +585,7 @@ button:disabled {
   border-radius: 20px;
   color: white;
   background: linear-gradient(120deg, #4388ff, #1554df);
+  box-shadow: var(--shadow);
 }
 
 .profile-edit-card .profile-info {
@@ -591,7 +617,9 @@ button:disabled {
   gap: 11px;
   padding: 12px;
   padding-top: max(12px, env(safe-area-inset-top));
-  background: white;
+  background: rgba(255,255,255,.88);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
   border-bottom: 1px solid var(--border);
 }
 
@@ -640,25 +668,25 @@ button:disabled {
 .msg {
   max-width: 82%;
   padding: 11px 13px 7px;
-  border-radius: 16px;
+  border-radius: 17px;
   font-size: 14px;
   line-height: 1.5;
   overflow-wrap: anywhere;
-  box-shadow: 0 2px 8px #00000008;
+  box-shadow: 0 3px 10px #0000000a;
 }
 
 .msg.me {
   align-self: flex-end;
   color: white;
   background: linear-gradient(130deg, #4388ff, #1554df);
-  border-bottom-right-radius: 4px;
+  border-bottom-right-radius: 5px;
 }
 
 .msg.them {
   align-self: flex-start;
   color: var(--text);
   background: white;
-  border-bottom-left-radius: 4px;
+  border-bottom-left-radius: 5px;
 }
 
 .meta {
@@ -679,7 +707,9 @@ button:disabled {
   gap: 9px;
   padding: 11px;
   padding-bottom: max(11px, env(safe-area-inset-bottom));
-  background: white;
+  background: rgba(255,255,255,.9);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
   border-top: 1px solid var(--border);
 }
 
