@@ -782,13 +782,17 @@ $("verifyBtn").onclick = async () => {
 
 /* STOP CHAT LISTENERS */
 
+
 function stopChatListeners() {
   if (unsubscribe) unsubscribe();
   if (unsubTyping) unsubTyping();
+  if (unsubPresence) unsubPresence();
 
   unsubscribe = null;
   unsubTyping = null;
+  unsubPresence = null;
 }
+
 
 
 /* LOGOUT */
