@@ -54,6 +54,7 @@ let recaptchaVerifier = null;
 
 let unsubscribe = null;
 let unsubTyping = null;
+let unsubPresence = null;
 let unsubChats = null;
 let unsubStatuses = null;
 
