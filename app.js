@@ -911,7 +911,33 @@ async function openChat(friend) {
   }
 
   $("chatWith").textContent = friendName;
+const chatAvatar = document.querySelector(".chat-avatar");
 
+if (chatAvatar) {
+  chatAvatar.innerHTML = "";
+
+  const safePhoto = validPhotoURL(friendPhoto);
+
+  if (safePhoto) {
+    const img = document.createElement("img");
+    img.src = safePhoto;
+    img.alt = friendName;
+    img.style.cssText = `
+      width:100%;
+      height:100%;
+      object-fit:cover;
+      border-radius:50%;
+    `;
+
+    img.onerror = () => {
+      chatAvatar.textContent = "👤";
+    };
+
+    chatAvatar.appendChild(img);
+  } else {
+    chatAvatar.textContent = "👤";
+  }
+}
   $("typing").textContent = "";
   $("messages").innerHTML = "";
   $("msgInput").value = "";
