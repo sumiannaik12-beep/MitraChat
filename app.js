@@ -816,6 +816,7 @@ onAuthStateChanged(auth, async user => {
   me = user;
 
   if (user) {
+    startPresence();
     show("homeBox");
 
     $("myNum").textContent = user.phoneNumber || "";
