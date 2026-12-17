@@ -955,6 +955,56 @@ async function openChat(friend) {
   }
 
   $("chatWith").textContent = friendName;
+  
+let presenceLabel = document.getElementById("friendPresence");
+
+if (!presenceLabel) {
+  presenceLabel = document.createElement("small");
+  presenceLabel.id = "friendPresence";
+  presenceLabel.style.cssText = `
+    display:block;
+    font-size:12px;
+    margin-top:3px;
+    color:#8490a2;
+  `;
+
+  $("chatWith").insertAdjacentElement(
+    "afterend",
+    presenceLabel
+  );
+}
+
+presenceLabel.textContent = "Checking status...";
+
+unsubPresence = onSnapshot(
+  doc(db, "users", friend.uid),
+  snapshot => {
+    const profile = snapshot.data() || {};
+
+    if (profile.online === true) {
+      presenceLabel.textContent = "● Online";
+      presenceLabel.style.color = "#16a765";
+    } else {
+      const lastSeen = profile.lastSeen?.toDate?.();
+
+      presenceLabel.textContent = lastSeen
+        ? "Last seen " + lastSeen.toLocaleString([], {
+            day: "numeric",
+            month: "short",
+            hour: "2-digit",
+            minute: "2-digit"
+          })
+        : "Offline";
+
+      presenceLabel.style.color = "#8490a2";
+    }
+  },
+  error => {
+    console.error("Presence listener error:", error);
+    presenceLabel.textContent = "";
+  }
+);
+
 const chatAvatar = document.querySelector(".chat-avatar");
 
 if (chatAvatar) {
