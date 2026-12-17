@@ -1,37 +1,23 @@
 
-import {
-  initializeApp
-} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 
 import {
-  getAuth,
-  RecaptchaVerifier,
-  signInWithPhoneNumber,
-  onAuthStateChanged,
-  signOut
+  getAuth, RecaptchaVerifier, signInWithPhoneNumber,
+  onAuthStateChanged, signOut
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 
 import {
-  getFirestore,
-  doc,
-  setDoc,
-  getDoc,
-  updateDoc,
-  deleteDoc,
-  arrayUnion,
-  collection,
-  query,
-  where,
-  getDocs,
-  addDoc,
-  orderBy,
-  onSnapshot,
-  serverTimestamp,
-  Timestamp
+  getFirestore, doc, setDoc, getDoc, updateDoc, deleteDoc,
+  arrayUnion, collection, query, where, getDocs, addDoc,
+  orderBy, onSnapshot, serverTimestamp, Timestamp
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
+import {
+  getStorage, ref, uploadBytes, getDownloadURL
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
 
-/* FIREBASE CONFIG */
+
+/* FIREBASE */
 
 const firebaseConfig = {
   apiKey: "AIzaSyD6U42HJ5xGx4QzHNxT0rfJVnELCDnL634",
@@ -45,14 +31,22 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
+const storage = getStorage(app);
 
 const $ = id => document.getElementById(id);
 
 
-/* APP STATE */
+/* STATE */
 
+let me = null;
+let myProfile = {};
 let confirmation = null;
 let recaptchaVerifier = null;
+
+let currentChatId = null;
+let friendUid = null;
+let currentChatType = "private";
+let currentChatMembers = [];
 
 let unsubscribe = null;
 let unsubTyping = null;
@@ -61,102 +55,35 @@ let unsubChats = null;
 let unsubStatuses = null;
 
 let recentPresenceUnsubs = [];
-
 let statusTimer = null;
-let statusCache = [];
-
-let typingTimer = null;
 let presenceTimer = null;
+let typingTimer = null;
 
-let currentChatId = null;
-let friendUid = null;
-let me = null;
-
+let statusCache = [];
+let replyToMessage = null;
 let contactsPickerBusy = false;
 let currentSection = "Chats";
-let myProfile = {};
+let mediaRecorder = null;
+let audioChunks = [];
+let recordingStream = null;
 
-let replyToMessage = null;
 
-
-/* SCREEN CONTROL */
+/* HELPERS */
 
 function show(which) {
-  [
-    "loginBox",
-    "homeBox",
-    "chatBox",
-    "profileBox"
-  ].forEach(id => {
-    const element = $(id);
-    if (!element) return;
-
-    element.style.display =
-      id === which
-        ? (id === "chatBox" ? "flex" : "block")
-        : "none";
+  ["loginBox", "homeBox", "chatBox", "profileBox"].forEach(id => {
+    const el = $(id);
+    if (el) el.style.display = id === which
+      ? (id === "chatBox" ? "flex" : "block")
+      : "none";
   });
 }
 
 function showHomeMessage(message) {
-  if ($("homeMsg")) {
-    $("homeMsg").textContent = message;
-  }
+  if ($("homeMsg")) $("homeMsg").textContent = message;
 }
-
-
-/* PRESENCE SYSTEM */
-
-async function updateMyPresence(isOnline) {
-  if (!auth.currentUser) return;
-
-  try {
-    const presenceData = isOnline
-      ? {
-          online: true,
-          lastActive: serverTimestamp()
-        }
-      : {
-          online: false,
-          lastSeen: serverTimestamp()
-        };
-
-    await setDoc(
-      doc(db, "users", auth.currentUser.uid),
-      presenceData,
-      { merge: true }
-    );
-
-  } catch (error) {
-    console.error("Presence error:", error);
-  }
-}
-
-function startPresence() {
-  if (presenceTimer) clearInterval(presenceTimer);
-
-  updateMyPresence(true);
-
-  presenceTimer = setInterval(() => {
-    updateMyPresence(true);
-  }, 30000);
-}
-
-function stopPresence() {
-  if (presenceTimer) clearInterval(presenceTimer);
-
-  presenceTimer = null;
-  updateMyPresence(false);
-}
-
-window.addEventListener("pagehide", stopPresence);
-
-
-/* SAFE PHOTO URL */
 
 function validPhotoURL(value) {
-  if (!value) return "";
-
   try {
     const url = new URL(value);
     return url.protocol === "https:" ? url.href : "";
@@ -165,527 +92,247 @@ function validPhotoURL(value) {
   }
 }
 
-
-/* CREATE AVATAR */
-
-function createAvatar(photoURL, fallback = "👤") {
-  const avatar = document.createElement("div");
-  avatar.className = "avatar";
-
-  const safeURL = validPhotoURL(photoURL);
-
-  if (safeURL) {
-    const image = document.createElement("img");
-
-    image.src = safeURL;
-    image.alt = "Profile photo";
-    image.loading = "lazy";
-
-    image.style.cssText = `
-      width:100%;
-      height:100%;
-      object-fit:cover;
-      border-radius:50%;
-    `;
-
-    image.onerror = () => {
-      avatar.textContent = fallback;
-    };
-
-    avatar.appendChild(image);
-  } else {
-    avatar.textContent = fallback;
-  }
-
-  return avatar;
-}
-
-
-/* UPDATE HOME AVATAR */
-
-function updateHomeAvatar(photoURL) {
-  const element = $("homeAvatar");
-  if (!element) return;
-
-  const safeURL = validPhotoURL(photoURL);
-
-  if (element.tagName === "IMG") {
-    element.src = safeURL || "";
-    element.style.display = safeURL ? "block" : "none";
-    return;
-  }
-
-  element.innerHTML = "";
-
-  if (safeURL) {
-    const image = document.createElement("img");
-
-    image.src = safeURL;
-    image.alt = "My profile photo";
-
-    image.style.cssText = `
-      width:100%;
-      height:100%;
-      object-fit:cover;
-      border-radius:50%;
-    `;
-
-    image.onerror = () => {
-      element.textContent = "👤";
-    };
-
-    element.appendChild(image);
-  } else {
-    element.textContent = "👤";
-  }
-}
-
-
-/* NAVIGATION */
-
-function getFeatureView() {
-  let view = $("featureView");
-
-  if (!view) {
-    view = document.createElement("section");
-    view.id = "featureView";
-    view.className = "wa-content";
-    view.style.display = "none";
-
-    const content = document.querySelector(".wa-content");
-
-    if (content) {
-      content.insertAdjacentElement("afterend", view);
-    } else if ($("homeBox")) {
-      $("homeBox").appendChild(view);
-    }
-  }
-
-  return view;
-}
-
-function setActiveNavigation(section) {
-  document.querySelectorAll(".wa-tab").forEach(button => {
-    button.classList.toggle(
-      "active",
-      button.textContent.trim() === section
-    );
-  });
-
-  document.querySelectorAll(".bottom-tab").forEach(button => {
-    const label = button.querySelector("small")?.textContent.trim();
-
-    button.classList.toggle(
-      "active",
-      label === section ||
-      (section === "Profile" && button.id === "bottomProfileBtn")
-    );
-  });
-}
-
-
-/* CLEANUP LISTENERS */
-
-function stopChatListeners() {
-  if (unsubscribe) unsubscribe();
-  if (unsubTyping) unsubTyping();
-  if (unsubPresence) unsubPresence();
-
-  unsubscribe = null;
-  unsubTyping = null;
-  unsubPresence = null;
-}
-
-function stopRecentPresenceListeners() {
-  recentPresenceUnsubs.forEach(unsub => {
-    try {
-      unsub();
-    } catch (error) {
-      console.error(error);
-    }
-  });
-
-  recentPresenceUnsubs = [];
-}
-
-function stopRecentChatsListener() {
-  if (unsubChats) {
-    unsubChats();
-    unsubChats = null;
-  }
-
-  stopRecentPresenceListeners();
-}
-
-function stopStatusListener() {
-  if (unsubStatuses) {
-    unsubStatuses();
-    unsubStatuses = null;
-  }
-
-  if (statusTimer) {
-    clearInterval(statusTimer);
-    statusTimer = null;
-  }
-
-  statusCache = [];
-}
-
-
-/* STATUS HELPERS */
-
-function statusTime(timestamp) {
-  if (!timestamp?.toDate) return "Just now";
-
-  return timestamp.toDate().toLocaleString([], {
-    day: "numeric",
-    month: "short",
+function formatTime(timestamp) {
+  if (!timestamp?.toDate) return "";
+  return timestamp.toDate().toLocaleTimeString([], {
     hour: "2-digit",
     minute: "2-digit"
   });
 }
 
-function renderStatusCards(list) {
-  if (!list) return;
+function createAvatar(photoURL, fallback = "👤") {
+  const avatar = document.createElement("div");
+  avatar.className = "avatar";
 
-  list.innerHTML = "";
+  const url = validPhotoURL(photoURL);
 
-  const activeStatuses = statusCache
-    .filter(status => {
-      return (status.expiresAt?.toMillis?.() || 0) > Date.now();
-    })
-    .sort((a, b) => {
-      return (b.createdAt?.toMillis?.() || 0) -
-        (a.createdAt?.toMillis?.() || 0);
-    });
+  if (!url) {
+    avatar.textContent = fallback;
+    return avatar;
+  }
 
-  if (!activeStatuses.length) {
-    const empty = document.createElement("div");
+  const img = document.createElement("img");
+  img.src = url;
+  img.alt = "Profile photo";
+  img.style.cssText = "width:100%;height:100%;object-fit:cover;border-radius:50%;";
+  img.onerror = () => avatar.textContent = fallback;
+  avatar.appendChild(img);
 
-    empty.style.cssText =
-      "text-align:center;padding:35px 20px;color:#8490a2;";
+  return avatar;
+}
 
-    empty.textContent =
-      "No status updates yet. Be the first to share one!";
+function updateHomeAvatar(photoURL) {
+  const el = $("homeAvatar");
+  if (!el) return;
 
-    list.appendChild(empty);
+  const url = validPhotoURL(photoURL);
+  el.innerHTML = "";
+
+  if (!url) {
+    el.textContent = "👤";
     return;
   }
 
-  activeStatuses.forEach(status => {
-    const card = document.createElement("div");
+  const img = document.createElement("img");
+  img.src = url;
+  img.alt = "My profile";
+  img.style.cssText = "width:100%;height:100%;object-fit:cover;border-radius:50%;";
+  img.onerror = () => el.textContent = "👤";
+  el.appendChild(img);
+}
 
-    card.style.cssText = `
-      background:#fff;
-      border:1px solid #e8edf5;
-      border-radius:18px;
-      padding:17px;
-      margin-bottom:12px;
-      box-shadow:0 4px 15px rgba(30,70,130,.05);
-    `;
+function chatDoc() {
+  return doc(db, "chats", currentChatId);
+}
 
-    const top = document.createElement("div");
+function messageCollection(chatId = currentChatId) {
+  return collection(db, "chats", chatId, "messages");
+}
 
-    top.style.cssText =
-      "display:flex;align-items:center;gap:10px;margin-bottom:12px;";
-
-    const avatar = createAvatar(status.photoURL);
-
-    avatar.style.cssText +=
-      "width:42px;height:42px;flex-shrink:0;overflow:hidden;";
-
-    const nameArea = document.createElement("div");
-    nameArea.style.flex = "1";
-
-    const name = document.createElement("b");
-    name.textContent = status.name || "MitraChat user";
-
-    const time = document.createElement("small");
-
-    time.style.cssText =
-      "display:block;color:#8490a2;margin-top:4px;";
-
-    time.textContent = statusTime(status.createdAt);
-
-    nameArea.append(name, time);
-    top.append(avatar, nameArea);
-
-    const message = document.createElement("p");
-
-    message.style.cssText =
-      "color:#35445c;line-height:1.6;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;";
-
-    message.textContent = status.text || "";
-
-    card.append(top, message);
-    list.appendChild(card);
+function stopChatListeners() {
+  [unsubscribe, unsubTyping, unsubPresence].forEach(fn => {
+    if (fn) fn();
   });
+
+  unsubscribe = unsubTyping = unsubPresence = null;
+}
+
+function stopRecentPresenceListeners() {
+  recentPresenceUnsubs.forEach(fn => {
+    try { fn(); } catch {}
+  });
+  recentPresenceUnsubs = [];
+}
+
+function stopRecentChatsListener() {
+  if (unsubChats) unsubChats();
+  unsubChats = null;
+  stopRecentPresenceListeners();
+}
+
+function stopStatusListener() {
+  if (unsubStatuses) unsubStatuses();
+  unsubStatuses = null;
+
+  if (statusTimer) clearInterval(statusTimer);
+  statusTimer = null;
+  statusCache = [];
 }
 
 
-/* UPDATES SECTION */
+/* PRESENCE */
 
-function renderUpdates(featureView) {
-  featureView.innerHTML = `
-    <div class="wa-section-title">
-      <div>
-        <h2>Updates</h2>
-        <p>Share moments and see what's new.</p>
-      </div>
-      <span class="chat-count-icon">◉</span>
-    </div>
-
-    <div style="
-      background:#fff;
-      border:1px solid #e8edf5;
-      border-radius:20px;
-      padding:18px;
-      margin-top:20px;
-    ">
-      <h3>Share a text status</h3>
-
-      <textarea
-        id="statusInput"
-        maxlength="500"
-        placeholder="What's on your mind?"
-        style="
-          width:100%;
-          min-height:105px;
-          padding:13px;
-          border:1px solid #dce5f2;
-          border-radius:13px;
-          box-sizing:border-box;
-          font:inherit;
-        "
-      ></textarea>
-
-      <div style="
-        display:flex;
-        justify-content:space-between;
-        align-items:center;
-        gap:10px;
-        margin-top:12px;
-      ">
-        <small id="statusMessage">Maximum 500 characters</small>
-
-        <button id="shareStatusBtn" style="
-          border:0;
-          background:#246bfe;
-          color:white;
-          padding:12px 20px;
-          border-radius:12px;
-          font-weight:600;
-        ">Share Status</button>
-      </div>
-    </div>
-
-    <div style="margin-top:25px;">
-      <h3>Recent Updates</h3>
-      <div id="statusList"></div>
-    </div>
-  `;
-
-  const input = $("statusInput");
-  const button = $("shareStatusBtn");
-  const message = $("statusMessage");
-  const list = $("statusList");
-
-  button.onclick = async () => {
-    if (!me) return;
-
-    const text = input.value.trim();
-
-    if (!text) {
-      message.textContent = "Please write something first.";
-      return;
-    }
-
-    try {
-      button.disabled = true;
-      button.textContent = "Sharing...";
-
-      await addDoc(collection(db, "statuses"), {
-        uid: me.uid,
-        name: myProfile.displayName || "MitraChat user",
-        photoURL: myProfile.photoURL || "",
-        text,
-        createdAt: serverTimestamp(),
-        expiresAt: Timestamp.fromMillis(
-          Date.now() + 24 * 60 * 60 * 1000
-        )
-      });
-
-      input.value = "";
-      message.textContent = "Status shared successfully!";
-
-    } catch (error) {
-      console.error(error);
-      message.textContent = "Status error: " + error.message;
-
-    } finally {
-      button.disabled = false;
-      button.textContent = "Share Status";
-    }
-  };
-
-  const statusQuery = query(
-    collection(db, "statuses"),
-    where("expiresAt", ">", Timestamp.now())
-  );
-
-  unsubStatuses = onSnapshot(
-    statusQuery,
-    snapshot => {
-      statusCache = snapshot.docs.map(d => ({
-        id: d.id,
-        ...d.data()
-      }));
-
-      renderStatusCards(list);
-    },
-    error => {
-      console.error(error);
-      list.textContent = "Could not load statuses: " + error.message;
-    }
-  );
-
-  statusTimer = setInterval(() => {
-    if (currentSection === "Updates") {
-      renderStatusCards(list);
-    }
-  }, 30000);
-}
-
-
-/* RENDER SECTIONS */
-
-function renderSection(section) {
+async function updateMyPresence(online) {
   if (!me) return;
 
-  currentSection = section;
-
-  stopStatusListener();
-
-  if (section !== "Chats") {
-    stopRecentPresenceListeners();
+  try {
+    await setDoc(doc(db, "users", me.uid), online
+      ? { online: true, lastActive: serverTimestamp() }
+      : { online: false, lastSeen: serverTimestamp() },
+      { merge: true }
+    );
+  } catch (error) {
+    console.error("Presence:", error);
   }
+}
 
-  const chatContent = document.querySelector(".wa-content");
-  const featureView = getFeatureView();
-  const newChatButton = $("newChatBtn");
+function startPresence() {
+  if (presenceTimer) clearInterval(presenceTimer);
+  updateMyPresence(true);
+  presenceTimer = setInterval(() => updateMyPresence(true), 30000);
+}
 
-  if (section === "Chats") {
-    if (chatContent) chatContent.style.display = "block";
+function stopPresence() {
+  if (presenceTimer) clearInterval(presenceTimer);
+  presenceTimer = null;
+  updateMyPresence(false);
+}
 
-    featureView.style.display = "none";
+window.addEventListener("pagehide", () => {
+  if (me) updateMyPresence(false);
+});
 
-    if (newChatButton) newChatButton.style.display = "flex";
 
-    showHomeMessage("");
-    setActiveNavigation("Chats");
-    loadRecentChats();
+/* NOTIFICATIONS */
+
+async function enableNotifications() {
+  if (!("Notification" in window)) {
+    alert("Is browser mein notifications supported nahi hain.");
     return;
   }
 
-  if (chatContent) chatContent.style.display = "none";
-
-  featureView.style.display = "block";
-
-  if (newChatButton) newChatButton.style.display = "none";
-
-  setActiveNavigation(section);
-
-  if (section === "Updates") {
-    renderUpdates(featureView);
+  if (Notification.permission === "granted") {
+    alert("Notifications already enabled hain.");
     return;
   }
 
-  const views = {
-    Communities: {
-      icon: "◎",
-      title: "Communities",
-      description: "Bring people together in one place.",
-      message: "Communities are coming soon.",
-      action: "Create a community"
-    },
+  if (Notification.permission === "denied") {
+    alert("Browser settings mein MitraChat notifications allow karo.");
+    return;
+  }
 
-    Calls: {
-      icon: "☎",
-      title: "Calls",
-      description: "Connect with friends through calls.",
-      message: "Voice and video calling are coming soon.",
-      action: "Call feature coming soon"
-    }
-  };
+  const permission = await Notification.requestPermission();
 
-  const view = views[section];
-  if (!view) return;
+  alert(permission === "granted"
+    ? "Notifications enabled!"
+    : "Notification permission nahi mili."
+  );
+}
 
-  featureView.innerHTML = `
-    <div class="wa-section-title">
-      <div>
-        <h2>${view.title}</h2>
-        <p>${view.description}</p>
-      </div>
-      <span class="chat-count-icon">${view.icon}</span>
-    </div>
+function notifyNewMessage(message, senderName) {
+  if (!("Notification" in window)) return;
+  if (Notification.permission !== "granted") return;
+  if (document.visibilityState === "visible" &&
+      currentChatId === message.chatId) return;
 
-    <div style="
-      margin-top:28px;
-      padding:35px 20px;
-      background:#fff;
-      border:1px solid #e8edf5;
-      border-radius:22px;
-      text-align:center;
-    ">
-      <div style="
-        width:75px;height:75px;margin:0 auto 18px;
-        display:flex;align-items:center;justify-content:center;
-        border-radius:24px;background:#eaf2ff;color:#246bfe;
-        font-size:35px;
-      ">${view.icon}</div>
+  const body = message.type === "audio"
+    ? "🎤 Voice message"
+    : (message.text || "New message");
 
-      <h3>${view.action}</h3>
-      <p style="color:#8490a2;">${view.message}</p>
-    </div>
-  `;
+  try {
+    new Notification(senderName || "MitraChat", {
+      body,
+      icon: "./icon-192.png",
+      tag: message.chatId
+    });
+  } catch (error) {
+    console.error("Notification:", error);
+  }
 }
 
 
-/* RECAPTCHA */
+/* PRIVACY */
+
+function privacyValue(key) {
+  return myProfile.privacy?.[key] || "everyone";
+}
+
+function canSeePrivacy(profile, key) {
+  const setting = profile.privacy?.[key] || "everyone";
+
+  if (setting === "everyone") return true;
+  if (setting === "nobody") return false;
+
+  // Contacts setting: signed-in MitraChat users only.
+  return !!me;
+}
+
+function setupPrivacySettings() {
+  if (!$("about") || $("privacySettings")) return;
+
+  const box = document.createElement("div");
+  box.id = "privacySettings";
+  box.style.cssText = "margin:20px 0;padding:15px;border:1px solid #e5eaf2;border-radius:14px;";
+
+  box.innerHTML = `
+    <h3 style="margin:0 0 12px;">Privacy Settings</h3>
+
+    <label style="display:block;margin-bottom:7px;">Last Seen</label>
+    <select id="privacyLastSeen" style="width:100%;padding:12px;border:1px solid #dce5f2;border-radius:10px;margin-bottom:14px;">
+      <option value="everyone">Everyone</option>
+      <option value="contacts">Contacts</option>
+      <option value="nobody">Nobody</option>
+    </select>
+
+    <label style="display:block;margin-bottom:7px;">Profile Photo</label>
+    <select id="privacyPhoto" style="width:100%;padding:12px;border:1px solid #dce5f2;border-radius:10px;">
+      <option value="everyone">Everyone</option>
+      <option value="contacts">Contacts</option>
+      <option value="nobody">Nobody</option>
+    </select>
+    <small style="display:block;color:#8490a2;margin-top:10px;">
+      Privacy settings control what MitraChat displays. Firestore Security Rules must also protect private data.
+    </small>
+  `;
+
+  $("about").insertAdjacentElement("afterend", box);
+}
+
+
+/* RECAPTCHA + OTP */
 
 function getRecaptcha() {
   if (!recaptchaVerifier) {
-    recaptchaVerifier = new RecaptchaVerifier(
-      auth,
-      "recaptcha",
-      { size: "invisible" }
-    );
+    recaptchaVerifier = new RecaptchaVerifier(auth, "recaptcha", {
+      size: "invisible"
+    });
   }
-
   return recaptchaVerifier;
 }
 
 function resetRecaptcha() {
   if (recaptchaVerifier) {
-    try {
-      recaptchaVerifier.clear();
-    } catch (error) {}
-
+    try { recaptchaVerifier.clear(); } catch {}
     recaptchaVerifier = null;
   }
 }
-
-
-/* SEND OTP */
 
 if ($("sendBtn")) {
   $("sendBtn").onclick = async () => {
     const phone = $("phone").value.trim();
 
     if (!/^\+[1-9]\d{7,14}$/.test(phone)) {
-      $("msg").textContent =
-        "Country code ke saath number likho. Example: +919876543210";
+      $("msg").textContent = "Country code ke saath number likho. Example: +919876543210";
       return;
     }
 
@@ -693,30 +340,21 @@ if ($("sendBtn")) {
       $("sendBtn").disabled = true;
       $("msg").textContent = "Sending OTP...";
 
-      confirmation = await signInWithPhoneNumber(
-        auth,
-        phone,
-        getRecaptcha()
-      );
+      confirmation = await signInWithPhoneNumber(auth, phone, getRecaptcha());
 
       $("otp").style.display = "block";
       $("verifyBtn").style.display = "block";
-
-      $("msg").textContent = "OTP sent successfully. Enter your OTP.";
+      $("msg").textContent = "OTP sent successfully.";
 
     } catch (error) {
       console.error(error);
       $("msg").textContent = "OTP error: " + error.message;
       resetRecaptcha();
-
     } finally {
       $("sendBtn").disabled = false;
     }
   };
 }
-
-
-/* VERIFY OTP */
 
 if ($("verifyBtn")) {
   $("verifyBtn").onclick = async () => {
@@ -728,21 +366,17 @@ if ($("verifyBtn")) {
     const otp = $("otp").value.trim();
 
     if (!/^\d{6}$/.test(otp)) {
-      $("msg").textContent = "Please enter the 6-digit OTP.";
+      $("msg").textContent = "6-digit OTP enter karo.";
       return;
     }
 
     try {
       $("verifyBtn").disabled = true;
-      $("msg").textContent = "Verifying OTP...";
-
+      $("msg").textContent = "Verifying...";
       await confirmation.confirm(otp);
-      $("msg").textContent = "Login successful.";
-
     } catch (error) {
       console.error(error);
       $("msg").textContent = "OTP error: " + error.message;
-
     } finally {
       $("verifyBtn").disabled = false;
     }
@@ -750,80 +384,12 @@ if ($("verifyBtn")) {
 }
 
 
-/* LOGOUT */
-
-if ($("logoutBtn")) {
-  $("logoutBtn").onclick = async () => {
-    try {
-      stopPresence();
-      stopChatListeners();
-      stopStatusListener();
-      stopRecentChatsListener();
-
-      clearTimeout(typingTimer);
-
-      await signOut(auth);
-
-    } catch (error) {
-      showHomeMessage(error.message);
-    }
-  };
-}
-
-
-/* AUTH STATE */
+/* AUTH */
 
 onAuthStateChanged(auth, async user => {
   me = user;
 
-  if (user) {
-    startPresence();
-    show("homeBox");
-
-    if ($("myNum")) {
-      $("myNum").textContent = user.phoneNumber || "";
-    }
-
-    try {
-      const userRef = doc(db, "users", user.uid);
-
-      await setDoc(userRef, {
-        uid: user.uid,
-        phone: user.phoneNumber || ""
-      }, { merge: true });
-
-      const profileSnap = await getDoc(userRef);
-      const profile = profileSnap.data() || {};
-
-      myProfile = profile;
-
-      if ($("homeName")) {
-        $("homeName").textContent =
-          profile.displayName || "Welcome back!";
-      }
-
-      if ($("displayName")) {
-        $("displayName").value = profile.displayName || "";
-      }
-
-      if ($("about")) {
-        $("about").value = profile.about || "";
-      }
-
-      if ($("profilePhone")) {
-        $("profilePhone").textContent = user.phoneNumber || "";
-      }
-
-      updateHomeAvatar(profile.photoURL || "");
-
-    } catch (error) {
-      console.error(error);
-      showHomeMessage("Profile loading error: " + error.message);
-    }
-
-    renderSection("Chats");
-
-  } else {
+  if (!user) {
     stopPresence();
     stopChatListeners();
     stopStatusListener();
@@ -831,38 +397,43 @@ onAuthStateChanged(auth, async user => {
 
     currentChatId = null;
     friendUid = null;
-    replyToMessage = null;
     myProfile = {};
-
     show("loginBox");
+    return;
   }
+
+  startPresence();
+  show("homeBox");
+
+  if ($("myNum")) $("myNum").textContent = user.phoneNumber || "";
+
+  try {
+    const userRef = doc(db, "users", user.uid);
+
+    await setDoc(userRef, {
+      uid: user.uid,
+      phone: user.phoneNumber || ""
+    }, { merge: true });
+
+    const snap = await getDoc(userRef);
+    myProfile = snap.data() || {};
+
+    if ($("homeName")) {
+      $("homeName").textContent = myProfile.displayName || "Welcome back!";
+    }
+
+    if ($("displayName")) $("displayName").value = myProfile.displayName || "";
+    if ($("about")) $("about").value = myProfile.about || "";
+    if ($("profilePhone")) $("profilePhone").textContent = user.phoneNumber || "";
+
+    updateHomeAvatar(myProfile.photoURL || "");
+  } catch (error) {
+    console.error(error);
+    showHomeMessage("Profile loading error: " + error.message);
+  }
+
+  renderSection("Chats");
 });
-
-
-/* CHAT HELPERS */
-
-function chatDoc() {
-  return doc(db, "chats", currentChatId);
-}
-
-function formatTime(timestamp) {
-  if (!timestamp?.toDate) return "";
-
-  return timestamp.toDate().toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit"
-  });
-}
-
-function setTyping(flag) {
-  if (!me || !currentChatId) return;
-
-  setDoc(
-    chatDoc(),
-    { ["typing_" + me.uid]: flag },
-    { merge: true }
-  ).catch(error => console.error(error));
-}
 
 
 /* MESSAGE ACTIONS */
@@ -876,489 +447,548 @@ async function copyMessage(text) {
       area.value = text;
       document.body.appendChild(area);
       area.select();
-
-      const copied = document.execCommand("copy");
+      document.execCommand("copy");
       area.remove();
-
-      if (!copied) throw new Error("Copy not supported");
     }
-
     alert("Message copied!");
+  } catch {
+    alert("Copy failed.");
+  }
+}
 
-  } catch (error) {
-    alert("Copy failed. Please try again.");
+function setReply(messageId, message) {
+  replyToMessage = {
+    id: messageId,
+    text: message.text || (message.type === "audio" ? "Voice message" : "")
+  };
+
+  $("msgInput").placeholder = "Replying: " + replyToMessage.text;
+  $("msgInput").focus();
+
+  let preview = $("replyPreview");
+
+  if (!preview) {
+    preview = document.createElement("div");
+    preview.id = "replyPreview";
+    preview.style.cssText = "padding:8px 12px;background:#eaf1ff;border-left:3px solid #246bfe;font-size:13px;";
+    $("msgInput").parentElement.insertBefore(preview, $("msgInput"));
+  }
+
+  preview.textContent = "↪ Replying to: " + replyToMessage.text;
+
+  const close = document.createElement("button");
+  close.textContent = " ✕";
+  close.style.cssText = "border:0;background:none;color:#246bfe;";
+  close.onclick = cancelReply;
+  preview.appendChild(close);
+}
+
+function cancelReply() {
+  replyToMessage = null;
+  if ($("msgInput")) $("msgInput").placeholder = "Type a message...";
+  $("replyPreview")?.remove();
+}
+
+async function deleteMessage(messageId, message, everyone = false) {
+  const messageRef = doc(db, "chats", currentChatId, "messages", messageId);
+
+  if (everyone) {
+    if (message.from !== me.uid) {
+      alert("Sirf apna message sabke liye delete kar sakte ho.");
+      return;
+    }
+    await deleteDoc(messageRef);
+  } else {
+    await updateDoc(messageRef, { hiddenFor: arrayUnion(me.uid) });
   }
 }
 
 async function showMessageActions(messageId, message) {
-  const options =
+  const choice = prompt(
     "Message Options:\n\n" +
-    "1. Reply\n" +
-    "2. Copy\n" +
-    "3. Delete for me\n" +
-    "4. Delete for everyone\n" +
-    "5. Forward";
-
-  const choice = prompt(options);
+    "1. Reply\n2. Copy\n3. Delete for me\n4. Delete for everyone\n5. Forward"
+  );
 
   if (!choice) return;
 
-  const messageRef = doc(
-    db,
-    "chats",
-    currentChatId,
-    "messages",
-    messageId
-  );
-
   try {
-    if (choice === "1") {
-      replyToMessage = {
-        id: messageId,
-        text: message.text || ""
-      };
-
-      $("msgInput").placeholder =
-        "Replying: " + replyToMessage.text;
-
-      $("msgInput").focus();
-    }
-
-    else if (choice === "2") {
-      await copyMessage(message.text || "");
-    }
-
-    else if (choice === "3") {
-      await updateDoc(messageRef, {
-        hiddenFor: arrayUnion(me.uid)
-      });
-
-      alert("Message deleted for you.");
-    }
-
-    else if (choice === "4") {
-      if (message.from !== me.uid) {
-        alert("You can delete only your own messages for everyone.");
-        return;
-      }
-
-      await deleteDoc(messageRef);
-      alert("Message deleted for everyone.");
-    }
-
-    else if (choice === "5") {
-      await forwardMessage(message);
-    }
-
+    if (choice === "1") setReply(messageId, message);
+    if (choice === "2") await copyMessage(message.text || "");
+    if (choice === "3") await deleteMessage(messageId, message, false);
+    if (choice === "4") await deleteMessage(messageId, message, true);
+    if (choice === "5") await forwardMessage(message);
   } catch (error) {
-    console.error("Message action error:", error);
+    console.error(error);
     alert("Action failed: " + error.message);
   }
 }
 
 
-/* FORWARD MESSAGE */
+/* FORWARD */
 
 async function forwardMessage(message) {
-  const chatsSnapshot = await getDocs(
-    query(
-      collection(db, "chats"),
-      where("participants", "array-contains", me.uid)
-    )
-  );
+  const snapshot = await getDocs(query(
+    collection(db, "chats"),
+    where("participants", "array-contains", me.uid)
+  ));
 
-  const availableChats = chatsSnapshot.docs
+  const available = snapshot.docs
     .filter(d => d.id !== currentChatId)
     .map(d => {
       const data = d.data();
-
-      const otherUid = data.participants?.find(
-        uid => uid !== me.uid
-      );
+      const other = data.participants?.find(uid => uid !== me.uid);
 
       return {
         id: d.id,
-        uid: otherUid,
-        name:
-          data.participantNames?.[otherUid] ||
-          data.participantPhones?.[otherUid] ||
+        uid: other,
+        name: data.groupName ||
+          data.participantNames?.[other] ||
+          data.participantPhones?.[other] ||
           "MitraChat friend"
       };
     })
-    .filter(chat => chat.uid);
+    .filter(x => x.uid || x.name);
 
-  if (!availableChats.length) {
-    alert("Forward karne ke liye pehle kisi aur se chat karo.");
+  if (!available.length) {
+    alert("Forward karne ke liye pehle dusri chat ya group banao.");
     return;
   }
 
-  const options = availableChats
-    .map((chat, index) => `${index + 1}. ${chat.name}`)
-    .join("\n");
-
   const selected = prompt(
-    "Forward message to:\n\n" + options +
+    "Forward to:\n\n" +
+    available.map((x, i) => `${i + 1}. ${x.name}`).join("\n") +
     "\n\nNumber enter karo:"
   );
 
   const index = Number(selected) - 1;
+  if (!Number.isInteger(index) || index < 0 || index >= available.length) return;
 
-  if (
-    !Number.isInteger(index) ||
-    index < 0 ||
-    index >= availableChats.length
-  ) return;
+  const target = available[index];
 
-  const target = availableChats[index];
+  await addDoc(collection(db, "chats", target.id, "messages"), {
+    text: message.text || "",
+    type: message.type || "text",
+    audioUrl: message.audioUrl || "",
+    duration: message.duration || 0,
+    from: me.uid,
+    forwarded: true,
+    status: "sent",
+    createdAt: serverTimestamp()
+  });
 
-  await addDoc(
-    collection(db, "chats", target.id, "messages"),
-    {
-      text: message.text || "",
-      from: me.uid,
-      status: "sent",
-      forwarded: true,
-      createdAt: serverTimestamp()
-    }
-  );
-
-  await setDoc(
-    doc(db, "chats", target.id),
-    {
-      lastMessage: message.text || "",
-      lastSender: me.uid,
-      lastMessageAt: serverTimestamp()
-    },
-    { merge: true }
-  );
+  await setDoc(doc(db, "chats", target.id), {
+    lastMessage: message.text || (message.type === "audio" ? "🎤 Voice message" : ""),
+    lastSender: me.uid,
+    lastMessageAt: serverTimestamp()
+  }, { merge: true });
 
   alert("Message forwarded!");
 }
 
 
-/* OPEN CHAT */
+/* MESSAGE RENDER */
+
+function renderMessage(messageDoc) {
+  const message = messageDoc.data();
+
+  if (message.hiddenFor?.includes(me.uid)) return;
+
+  const mine = message.from === me.uid;
+  const div = document.createElement("div");
+  div.className = "msg " + (mine ? "me" : "them");
+
+  if (message.forwarded) {
+    const label = document.createElement("small");
+    label.textContent = "↗ Forwarded";
+    label.style.cssText = "display:block;color:#8490a2;margin-bottom:5px;";
+    div.appendChild(label);
+  }
+
+  if (message.replyTo?.text) {
+    const quote = document.createElement("small");
+    quote.textContent = "↪ " + message.replyTo.text;
+    quote.style.cssText = "display:block;padding:6px;border-left:3px solid #246bfe;margin-bottom:6px;color:#8490a2;overflow-wrap:anywhere;";
+    div.appendChild(quote);
+  }
+
+  if (message.type === "audio" && message.audioUrl) {
+    const audio = document.createElement("audio");
+    audio.controls = true;
+    audio.src = validPhotoURL(message.audioUrl);
+    audio.style.cssText = "max-width:220px;width:100%;";
+    div.appendChild(audio);
+  } else {
+    const text = document.createElement("span");
+    text.textContent = message.text || "";
+    div.appendChild(text);
+  }
+
+  const meta = document.createElement("small");
+  meta.className = "meta";
+  meta.textContent = formatTime(message.createdAt);
+
+  if (mine) {
+    const tick = document.createElement("span");
+    tick.className = "tick" + (message.status === "seen" ? " seen" : "");
+    tick.textContent = message.status === "seen" ? " ✓✓" : " ✓";
+    meta.appendChild(tick);
+  }
+
+  div.appendChild(meta);
+
+  const actions = document.createElement("button");
+  actions.type = "button";
+  actions.textContent = "⋮";
+  actions.title = "Message options";
+  actions.style.cssText = "float:right;border:0;background:transparent;color:#8490a2;padding:2px 5px;";
+  actions.onclick = event => {
+    event.stopPropagation();
+    showMessageActions(messageDoc.id, message);
+  };
+  div.appendChild(actions);
+
+  $("messages").appendChild(div);
+
+  if (!mine && message.status !== "seen") {
+    updateDoc(messageDoc.ref, { status: "seen" }).catch(console.error);
+  }
+}
+
+
+/* TYPING */
+
+function setTyping(flag) {
+  if (!me || !currentChatId) return;
+
+  setDoc(chatDoc(), {
+    ["typing_" + me.uid]: flag
+  }, { merge: true }).catch(console.error);
+}
+
+
+/* OPEN PRIVATE CHAT */
 
 async function openChat(friend) {
   if (!me || !friend?.uid) return;
 
   stopChatListeners();
   clearTimeout(typingTimer);
+  cancelReply();
 
-  replyToMessage = null;
-  showHomeMessage("");
-
+  currentChatType = "private";
   friendUid = friend.uid;
+  currentChatMembers = [me.uid, friend.uid];
 
-  currentChatId = [
-    me.uid,
-    friend.uid
-  ].sort().join("_");
+  currentChatId = [me.uid, friend.uid].sort().join("_");
 
-  const openingChatId = currentChatId;
+  await openChatScreen({
+    id: currentChatId,
+    name: friend.displayName || friend.phone || "MitraChat friend",
+    photoURL: friend.photoURL || "",
+    members: currentChatMembers,
+    type: "private",
+    friendUid: friend.uid,
+    friendPhone: friend.phone || ""
+  });
+}
 
-  let friendName =
-    friend.displayName || friend.phone || "MitraChat friend";
 
-  let friendPhoto = friend.photoURL || "";
+/* OPEN GROUP CHAT */
 
-  try {
-    const friendSnap = await getDoc(doc(db, "users", friend.uid));
+async function openGroupChat(chat) {
+  if (!me || !chat?.id) return;
 
-    if (friendSnap.exists()) {
-      const profile = friendSnap.data();
+  stopChatListeners();
+  clearTimeout(typingTimer);
+  cancelReply();
 
-      friendName = profile.displayName || friendName;
-      friendPhoto = profile.photoURL || friendPhoto;
-    }
-  } catch (error) {
-    console.error(error);
+  currentChatType = "group";
+  friendUid = null;
+  currentChatMembers = chat.participants || [];
+  currentChatId = chat.id;
+
+  await openChatScreen({
+    id: chat.id,
+    name: chat.groupName || "MitraChat Group",
+    photoURL: "",
+    members: currentChatMembers,
+    type: "group"
+  });
+}
+
+
+/* SHARED CHAT SCREEN */
+
+async function openChatScreen(info) {
+  const openingId = info.id;
+
+  $("chatWith").textContent = info.name;
+
+  const presence = $("friendPresence") || document.createElement("small");
+  presence.id = "friendPresence";
+  presence.style.cssText = "display:block;font-size:12px;margin-top:3px;color:#8490a2;";
+  $("chatWith").insertAdjacentElement("afterend", presence);
+
+  const avatar = document.querySelector(".chat-avatar");
+  if (avatar) {
+    avatar.innerHTML = "";
+    const newAvatar = createAvatar(info.photoURL);
+    avatar.appendChild(newAvatar);
   }
 
-  if (currentChatId !== openingChatId) return;
+  $("typing").textContent = info.type === "group"
+    ? `${info.members.length} members`
+    : "Checking status...";
 
-  $("chatWith").textContent = friendName;
-
-  let presenceLabel = $("friendPresence");
-
-  if (!presenceLabel) {
-    presenceLabel = document.createElement("small");
-    presenceLabel.id = "friendPresence";
-
-    presenceLabel.style.cssText =
-      "display:block;font-size:12px;margin-top:3px;color:#8490a2;";
-
-    $("chatWith").insertAdjacentElement("afterend", presenceLabel);
-  }
-
-  presenceLabel.textContent = "Checking status...";
-
-  unsubPresence = onSnapshot(
-    doc(db, "users", friend.uid),
-
-    snapshot => {
-      const profile = snapshot.data() || {};
-
-      if (profile.online === true) {
-        presenceLabel.textContent = "● Online";
-        presenceLabel.style.color = "#16a765";
-      } else {
-        const lastSeen = profile.lastSeen?.toDate?.();
-
-        presenceLabel.textContent = lastSeen
-          ? "Last seen " + lastSeen.toLocaleString([], {
-              day: "numeric",
-              month: "short",
-              hour: "2-digit",
-              minute: "2-digit"
-            })
-          : "Offline";
-
-        presenceLabel.style.color = "#8490a2";
-      }
-    },
-
-    error => {
-      console.error(error);
-      presenceLabel.textContent = "";
-    }
-  );
-
-  const chatAvatar = document.querySelector(".chat-avatar");
-
-  if (chatAvatar) {
-    chatAvatar.innerHTML = "";
-
-    const safePhoto = validPhotoURL(friendPhoto);
-
-    if (safePhoto) {
-      const img = document.createElement("img");
-
-      img.src = safePhoto;
-      img.alt = friendName;
-
-      img.style.cssText =
-        "width:100%;height:100%;object-fit:cover;border-radius:50%;";
-
-      img.onerror = () => {
-        chatAvatar.textContent = "👤";
-      };
-
-      chatAvatar.appendChild(img);
-    } else {
-      chatAvatar.textContent = "👤";
-    }
-  }
-
-  $("typing").textContent = "";
   $("messages").innerHTML = "";
   $("msgInput").value = "";
-  $("msgInput").placeholder = "Type a message...";
-
   show("chatBox");
 
-  try {
-    await setDoc(
-      chatDoc(),
-      {
-        participants: [me.uid, friend.uid],
+  if (info.type === "private") {
+    unsubPresence = onSnapshot(doc(db, "users", info.friendUid), snap => {
+      const profile = snap.data() || {};
+      const canSee = canSeePrivacy(profile, "lastSeen");
 
+      if (!canSee) {
+        presence.textContent = "Status hidden";
+      } else if (profile.online === true) {
+        presence.textContent = "● Online";
+        presence.style.color = "#16a765";
+      } else {
+        const last = profile.lastSeen?.toDate?.();
+        presence.textContent = last
+          ? "Last seen " + last.toLocaleString([], {
+              day: "numeric", month: "short",
+              hour: "2-digit", minute: "2-digit"
+            })
+          : "Offline";
+      }
+    });
+  } else {
+    presence.textContent = `${info.members.length} group members`;
+    addGroupControls();
+  }
+
+  try {
+    if (info.type === "private") {
+      await setDoc(doc(db, "chats", info.id), {
+        participants: [me.uid, info.friendUid],
         participantPhones: {
           [me.uid]: me.phoneNumber || "",
-          [friend.uid]: friend.phone || ""
+          [info.friendUid]: info.friendPhone || ""
         },
-
         participantNames: {
-          [me.uid]: $("homeName").textContent,
-          [friend.uid]: friendName
-        }
-      },
-      { merge: true }
-    );
+          [me.uid]: myProfile.displayName || me.phoneNumber || "",
+          [info.friendUid]: info.name
+        },
+        type: "private"
+      }, { merge: true });
+    }
   } catch (error) {
     console.error(error);
     $("typing").textContent = "Connection error";
     return;
   }
 
-  if (currentChatId !== openingChatId) return;
+  if (currentChatId !== openingId) return;
 
   const messagesQuery = query(
-    collection(db, "chats", currentChatId, "messages"),
+    messageCollection(openingId),
     orderBy("createdAt")
   );
 
-  unsubscribe = onSnapshot(
-    messagesQuery,
+  let firstSnapshot = true;
 
-    snapshot => {
-      $("messages").innerHTML = "";
+  unsubscribe = onSnapshot(messagesQuery, snapshot => {
+    $("messages").innerHTML = "";
 
-      snapshot.forEach(messageDoc => {
-        const message = messageDoc.data();
+    snapshot.forEach(messageDoc => {
+      const message = messageDoc.data();
 
-        if (message.hiddenFor?.includes(me.uid)) return;
+      if (!firstSnapshot && message.from !== me.uid) {
+        notifyNewMessage({
+          ...message,
+          chatId: openingId
+        }, info.name);
+      }
 
-        const mine = message.from === me.uid;
+      renderMessage(messageDoc);
+    });
 
-        if (!mine && message.status !== "seen") {
-          updateDoc(messageDoc.ref, {
-            status: "seen"
-          }).catch(error => console.error(error));
-        }
+    firstSnapshot = false;
+    $("messages").scrollTop = $("messages").scrollHeight;
+  }, error => {
+    console.error(error);
+    $("typing").textContent = "Could not load messages";
+  });
 
-        const div = document.createElement("div");
-        div.className = "msg " + (mine ? "me" : "them");
+  unsubTyping = onSnapshot(chatDoc(), snap => {
+    const data = snap.data() || {};
 
-        if (message.forwarded) {
-          const forwardedLabel = document.createElement("small");
-          forwardedLabel.textContent = "↗ Forwarded";
-          forwardedLabel.style.cssText =
-            "display:block;color:#8490a2;margin-bottom:5px;";
-          div.appendChild(forwardedLabel);
-        }
-
-        if (message.replyTo) {
-          const quote = document.createElement("small");
-
-          quote.textContent = "↪ " + message.replyTo.text;
-
-          quote.style.cssText = `
-            display:block;
-            padding:6px;
-            border-left:3px solid #246bfe;
-            margin-bottom:6px;
-            color:#8490a2;
-            overflow-wrap:anywhere;
-          `;
-
-          div.appendChild(quote);
-        }
-
-        const messageText = document.createElement("span");
-        messageText.textContent = message.text || "";
-        div.appendChild(messageText);
-
-        const meta = document.createElement("small");
-        meta.className = "meta";
-        meta.textContent = formatTime(message.createdAt);
-
-        if (mine) {
-          const tick = document.createElement("span");
-
-          tick.className =
-            "tick" + (message.status === "seen" ? " seen" : "");
-
-          tick.textContent =
-            message.status === "seen" ? " ✓✓" : " ✓";
-
-          meta.appendChild(tick);
-        }
-
-        div.appendChild(meta);
-
-        div.onclick = () => {
-          showMessageActions(messageDoc.id, message);
-        };
-
-        $("messages").appendChild(div);
-      });
-
-      $("messages").scrollTop = $("messages").scrollHeight;
-    },
-
-    error => {
-      console.error(error);
-      $("typing").textContent = "Could not load messages";
-    }
-  );
-
-  unsubTyping = onSnapshot(
-    chatDoc(),
-
-    snapshot => {
-      const data = snapshot.data() || {};
-
+    if (info.type === "private") {
       $("typing").textContent =
-        data["typing_" + friendUid] ? "typing..." : "";
-    },
-
-    error => console.error(error)
-  );
+        data["typing_" + info.friendUid] ? "typing..." : "";
+    } else {
+      const typingUsers = info.members.filter(uid =>
+        uid !== me.uid && data["typing_" + uid]
+      );
+      $("typing").textContent = typingUsers.length
+        ? "Someone is typing..."
+        : `${info.members.length} members`;
+    }
+  });
 }
 
 
-/* SEND MESSAGE */
+/* GROUP CONTROLS */
 
-async function sendMessage() {
-  if (!me || !currentChatId || !friendUid) return;
+function addGroupControls() {
+  if ($("groupMembersBtn")) return;
 
-  const messageText = $("msgInput").value.trim();
-  if (!messageText) return;
+  const button = document.createElement("button");
+  button.id = "groupMembersBtn";
+  button.type = "button";
+  button.textContent = "＋ Add Members";
+  button.style.cssText = "margin:6px;padding:7px 12px;border:0;border-radius:10px;background:#eaf1ff;color:#246bfe;";
+  button.onclick = addGroupMembers;
 
-  const sendingChatId = currentChatId;
-  const sendingFriendUid = friendUid;
+  $("chatWith").parentElement.appendChild(button);
+}
 
-  const replyData = replyToMessage
-    ? {
-        id: replyToMessage.id,
-        text: replyToMessage.text
+async function addGroupMembers() {
+  if (currentChatType !== "group" || !currentChatId) return;
+
+  const input = prompt("New members ke phone numbers comma se separate karke likho:");
+  if (!input) return;
+
+  const numbers = input.split(",").map(x => normalize(x.trim())).filter(Boolean);
+  const newUids = [];
+
+  for (const phone of numbers) {
+    const result = await getDocs(query(
+      collection(db, "users"),
+      where("phone", "==", phone)
+    ));
+
+    result.forEach(d => {
+      if (d.id !== me.uid && !currentChatMembers.includes(d.id)) {
+        newUids.push(d.id);
       }
-    : null;
+    });
+  }
 
-  $("msgSend").disabled = true;
-  $("msgInput").value = "";
+  if (!newUids.length) {
+    alert("Koi naye MitraChat members nahi mile.");
+    return;
+  }
 
-  clearTimeout(typingTimer);
-  setTyping(false);
+  await updateDoc(chatDoc(), {
+    participants: arrayUnion(...newUids)
+  });
+
+  currentChatMembers = [...new Set([...currentChatMembers, ...newUids])];
+  alert(newUids.length + " member(s) added!");
+}
+
+
+/* CREATE GROUP */
+
+async function createGroup() {
+  if (!me) return;
+
+  const groupName = prompt("Group ka naam enter karo:");
+  if (!groupName?.trim()) return;
+
+  const input = prompt("Members ke phone numbers comma se separate karke likho:");
+  if (!input) return;
+
+  const numbers = input.split(",").map(x => normalize(x.trim())).filter(Boolean);
+  const memberUids = [me.uid];
+
+  for (const phone of numbers) {
+    const result = await getDocs(query(
+      collection(db, "users"),
+      where("phone", "==", phone)
+    ));
+
+    result.forEach(d => {
+      if (!memberUids.includes(d.id)) memberUids.push(d.id);
+    });
+  }
+
+  if (memberUids.length < 2) {
+    alert("Group banane ke liye kam se kam ek aur MitraChat member chahiye.");
+    return;
+  }
 
   try {
-    await addDoc(
-      collection(db, "chats", sendingChatId, "messages"),
-      {
-        text: messageText,
-        from: me.uid,
-        status: "sent",
-        replyTo: replyData,
-        createdAt: serverTimestamp()
-      }
-    );
+    const groupRef = await addDoc(collection(db, "chats"), {
+      type: "group",
+      groupName: groupName.trim(),
+      participants: memberUids,
+      createdBy: me.uid,
+      createdAt: serverTimestamp(),
+      lastMessage: "Group created",
+      lastMessageAt: serverTimestamp()
+    });
 
-    await setDoc(
-      doc(db, "chats", sendingChatId),
-      {
-        participants: [me.uid, sendingFriendUid],
-        lastMessage: messageText,
-        lastSender: me.uid,
-        lastMessageAt: serverTimestamp()
-      },
-      { merge: true }
-    );
-
-    if (currentChatId === sendingChatId) {
-      replyToMessage = null;
-      $("msgInput").placeholder = "Type a message...";
-    }
-
+    alert("Group created!");
+    await openGroupChat({
+      id: groupRef.id,
+      groupName: groupName.trim(),
+      participants: memberUids
+    });
   } catch (error) {
     console.error(error);
-
-    if (currentChatId === sendingChatId) {
-      $("msgInput").value = messageText;
-      $("typing").textContent = "Message not sent";
-    }
-
-  } finally {
-    $("msgSend").disabled = false;
-
-    if (currentChatId === sendingChatId) {
-      $("msgInput").focus();
-    }
+    alert("Group create error: " + error.message);
   }
 }
 
-if ($("msgSend")) {
-  $("msgSend").onclick = sendMessage;
+
+/* SEND TEXT MESSAGE */
+
+async function sendMessage() {
+  if (!me || !currentChatId) return;
+
+  const text = $("msgInput").value.trim();
+  if (!text) return;
+
+  const chatId = currentChatId;
+  const reply = replyToMessage ? { ...replyToMessage } : null;
+
+  $("msgSend").disabled = true;
+  $("msgInput").value = "";
+  setTyping(false);
+  clearTimeout(typingTimer);
+
+  try {
+    await addDoc(messageCollection(chatId), {
+      text,
+      type: "text",
+      from: me.uid,
+      status: "sent",
+      replyTo: reply,
+      createdAt: serverTimestamp()
+    });
+
+    await setDoc(doc(db, "chats", chatId), {
+      lastMessage: text,
+      lastSender: me.uid,
+      lastMessageAt: serverTimestamp()
+    }, { merge: true });
+
+    cancelReply();
+  } catch (error) {
+    console.error(error);
+    $("msgInput").value = text;
+    $("typing").textContent = "Message not sent";
+  } finally {
+    $("msgSend").disabled = false;
+    $("msgInput").focus();
+  }
 }
+
+if ($("msgSend")) $("msgSend").onclick = sendMessage;
 
 if ($("msgInput")) {
   $("msgInput").addEventListener("keydown", event => {
@@ -1368,16 +998,126 @@ if ($("msgInput")) {
     }
   });
 
-  $("msgInput").oninput = () => {
+  $("msgInput").addEventListener("input", () => {
     if (!currentChatId) return;
-
     setTyping(true);
     clearTimeout(typingTimer);
+    typingTimer = setTimeout(() => setTyping(false), 2000);
+  });
+}
 
-    typingTimer = setTimeout(() => {
-      setTyping(false);
-    }, 2000);
+
+/* VOICE MESSAGE UI */
+
+function setupVoiceButton() {
+  if ($("voiceBtn") || !$("msgInput")) return;
+
+  const button = document.createElement("button");
+  button.id = "voiceBtn";
+  button.type = "button";
+  button.textContent = "🎤";
+  button.title = "Record voice message";
+  button.style.cssText = "border:0;border-radius:12px;padding:10px;background:#eaf1ff;color:#246bfe;font-size:19px;";
+
+  $("msgInput").insertAdjacentElement("afterend", button);
+
+  button.onclick = async () => {
+    if (!mediaRecorder || mediaRecorder.state === "inactive") {
+      await startVoiceRecording(button);
+    } else {
+      mediaRecorder.stop();
+      button.textContent = "🎤";
+    }
   };
+}
+
+async function startVoiceRecording(button) {
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+    alert("Voice recording is not supported in this browser.");
+    return;
+  }
+
+  if (!currentChatId || !me) return;
+
+  try {
+    recordingStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    audioChunks = [];
+
+    const mime = MediaRecorder.isTypeSupported("audio/webm")
+      ? "audio/webm"
+      : "";
+
+    mediaRecorder = new MediaRecorder(
+      recordingStream,
+      mime ? { mimeType: mime } : undefined
+    );
+
+    const startedAt = Date.now();
+
+    mediaRecorder.ondataavailable = event => {
+      if (event.data.size) audioChunks.push(event.data);
+    };
+
+    mediaRecorder.onstop = async () => {
+      recordingStream?.getTracks().forEach(track => track.stop());
+
+      const duration = Math.round((Date.now() - startedAt) / 1000);
+
+      if (!audioChunks.length || duration < 1) {
+        button.textContent = "🎤";
+        return;
+      }
+
+      try {
+        button.disabled = true;
+        button.textContent = "⌛";
+
+        const blob = new Blob(audioChunks, {
+          type: mediaRecorder.mimeType || "audio/webm"
+        });
+
+        const chatId = currentChatId;
+        const fileRef = ref(
+          storage,
+          `voiceMessages/${me.uid}/${chatId}/${Date.now()}.webm`
+        );
+
+        await uploadBytes(fileRef, blob);
+        const audioUrl = await getDownloadURL(fileRef);
+
+        await addDoc(messageCollection(chatId), {
+          type: "audio",
+          text: "",
+          audioUrl,
+          duration,
+          from: me.uid,
+          status: "sent",
+          createdAt: serverTimestamp()
+        });
+
+        await setDoc(doc(db, "chats", chatId), {
+          lastMessage: "🎤 Voice message",
+          lastSender: me.uid,
+          lastMessageAt: serverTimestamp()
+        }, { merge: true });
+
+      } catch (error) {
+        console.error(error);
+        alert("Voice upload failed: " + error.message);
+      } finally {
+        button.disabled = false;
+        button.textContent = "🎤";
+      }
+    };
+
+    mediaRecorder.start();
+    button.textContent = "⏹";
+    alert("Recording started. Stop button dabakar send karo.");
+
+  } catch (error) {
+    console.error(error);
+    alert("Microphone permission nahi mili: " + error.message);
+  }
 }
 
 
@@ -1387,12 +1127,14 @@ if ($("backBtn")) {
   $("backBtn").onclick = () => {
     clearTimeout(typingTimer);
     setTyping(false);
-
     stopChatListeners();
+    cancelReply();
 
     currentChatId = null;
     friendUid = null;
-    replyToMessage = null;
+    currentChatType = "private";
+
+    $("groupMembersBtn")?.remove();
 
     show("homeBox");
     renderSection("Chats");
@@ -1405,11 +1147,7 @@ if ($("backBtn")) {
 function loadRecentChats() {
   if (!me || currentSection !== "Chats") return;
 
-  if (unsubChats) {
-    unsubChats();
-    unsubChats = null;
-  }
-
+  if (unsubChats) unsubChats();
   stopRecentPresenceListeners();
 
   const recentQuery = query(
@@ -1417,162 +1155,136 @@ function loadRecentChats() {
     where("participants", "array-contains", me.uid)
   );
 
-  unsubChats = onSnapshot(
-    recentQuery,
+  unsubChats = onSnapshot(recentQuery, async snapshot => {
+    const list = $("contactList");
+    if (!list || currentSection !== "Chats") return;
 
-    async snapshot => {
-      const list = $("contactList");
+    stopRecentPresenceListeners();
+    list.innerHTML = "";
 
-      if (!list || currentSection !== "Chats") return;
+    const chats = snapshot.docs.map(d => ({
+      id: d.id,
+      ...d.data()
+    })).sort((a, b) =>
+      (b.lastMessageAt?.toMillis?.() || 0) -
+      (a.lastMessageAt?.toMillis?.() || 0)
+    );
 
-      stopRecentPresenceListeners();
-      list.innerHTML = "";
+    if (!chats.length) {
+      const empty = document.createElement("p");
+      empty.className = "note";
+      empty.textContent = "No conversations yet. Find friends to start chatting.";
+      list.appendChild(empty);
+      return;
+    }
 
-      const chats = snapshot.docs
-        .map(d => ({
-          id: d.id,
-          ...d.data()
-        }))
-        .filter(chat =>
-          chat.participants &&
-          chat.participants.length === 2
-        )
-        .sort((a, b) => {
-          return (b.lastMessageAt?.toMillis?.() || 0) -
-            (a.lastMessageAt?.toMillis?.() || 0);
-        });
+    const heading = document.createElement("div");
+    heading.className = "section";
+    heading.textContent = "Recent conversations";
+    list.appendChild(heading);
 
-      if (!chats.length) {
-        const empty = document.createElement("p");
-        empty.className = "note";
-        empty.textContent =
-          "No conversations yet. Find friends to start chatting.";
+    for (const chat of chats) {
+      if (currentSection !== "Chats") return;
 
-        list.appendChild(empty);
-        return;
-      }
-
-      const heading = document.createElement("div");
-      heading.className = "section";
-      heading.textContent = "Recent conversations";
-      list.appendChild(heading);
-
-      for (const chat of chats) {
-        if (currentSection !== "Chats") return;
-
-        const otherUid = chat.participants.find(
-          uid => uid !== me.uid
-        );
-
-        if (!otherUid) continue;
-
-        let phone = chat.participantPhones?.[otherUid] || "";
-
-        let name =
-          chat.participantNames?.[otherUid] ||
-          phone ||
-          "MitraChat friend";
-
-        let photoURL = "";
-
-        try {
-          const profileSnap = await getDoc(doc(db, "users", otherUid));
-
-          if (profileSnap.exists()) {
-            const profile = profileSnap.data();
-
-            name = profile.displayName || name;
-            phone = profile.phone || phone;
-            photoURL = profile.photoURL || "";
-          }
-        } catch (error) {
-          console.error(error);
-        }
-
-        if (currentSection !== "Chats") return;
-
+      if (chat.type === "group" || chat.participants?.length > 2) {
         const row = document.createElement("div");
-
         row.className = "contact";
-        row.dataset.search = (name + " " + phone).toLowerCase();
+        row.dataset.search = (chat.groupName || "Group").toLowerCase();
 
-        const avatar = createAvatar(photoURL);
-        avatar.style.position = "relative";
-
-        const onlineDot = document.createElement("span");
-
-        onlineDot.style.cssText = `
-          position:absolute;
-          right:0;
-          bottom:0;
-          width:12px;
-          height:12px;
-          border-radius:50%;
-          background:#16a765;
-          border:2px solid white;
-          display:none;
-        `;
-
-        avatar.appendChild(onlineDot);
-
-        const presenceUnsubscribe = onSnapshot(
-          doc(db, "users", otherUid),
-
-          profileSnap => {
-            const profile = profileSnap.data() || {};
-
-            onlineDot.style.display =
-              profile.online === true ? "block" : "none";
-          },
-
-          error => console.error(error)
-        );
-
-        recentPresenceUnsubs.push(presenceUnsubscribe);
-
+        const avatar = createAvatar("");
         const info = document.createElement("div");
         info.className = "info";
 
         const title = document.createElement("b");
-        title.textContent = name;
-
-        const number = document.createElement("small");
-        number.textContent = phone || "Number unavailable";
+        title.textContent = chat.groupName || "MitraChat Group";
 
         const preview = document.createElement("small");
-        preview.textContent =
-          chat.lastMessage || "Start a conversation";
+        preview.textContent = chat.lastMessage || "Group conversation";
 
         const time = document.createElement("small");
         time.textContent = formatTime(chat.lastMessageAt);
 
-        info.append(title, number, preview, time);
+        info.append(title, preview, time);
         row.append(avatar, info);
 
-        row.onclick = () => {
-          openChat({
-            uid: otherUid,
-            phone,
-            displayName: name,
-            photoURL
-          });
-        };
-
+        row.onclick = () => openGroupChat(chat);
         list.appendChild(row);
+        continue;
       }
 
-      applyChatSearch();
-    },
+      const otherUid = chat.participants?.find(uid => uid !== me.uid);
+      if (!otherUid) continue;
 
-    error => {
-      console.error(error);
-      showHomeMessage("Chat list error: " + error.message);
+      let phone = chat.participantPhones?.[otherUid] || "";
+      let name = chat.participantNames?.[otherUid] || phone || "MitraChat friend";
+      let photoURL = "";
+
+      try {
+        const profileSnap = await getDoc(doc(db, "users", otherUid));
+        if (profileSnap.exists()) {
+          const profile = profileSnap.data();
+          name = profile.displayName || name;
+          phone = profile.phone || phone;
+          photoURL = canSeePrivacy(profile, "profilePhoto")
+            ? (profile.photoURL || "")
+            : "";
+        }
+      } catch (error) {
+        console.error(error);
+      }
+
+      if (currentSection !== "Chats") return;
+
+      const row = document.createElement("div");
+      row.className = "contact";
+      row.dataset.search = (name + " " + phone).toLowerCase();
+
+      const avatar = createAvatar(photoURL);
+      avatar.style.position = "relative";
+
+      const dot = document.createElement("span");
+      dot.style.cssText = "position:absolute;right:0;bottom:0;width:12px;height:12px;border-radius:50%;background:#16a765;border:2px solid white;display:none;";
+      avatar.appendChild(dot);
+
+      const unsub = onSnapshot(doc(db, "users", otherUid), snap => {
+        dot.style.display = snap.data()?.online ? "block" : "none";
+      });
+      recentPresenceUnsubs.push(unsub);
+
+      const info = document.createElement("div");
+      info.className = "info";
+
+      const title = document.createElement("b");
+      title.textContent = name;
+
+      const number = document.createElement("small");
+      number.textContent = phone;
+
+      const preview = document.createElement("small");
+      preview.textContent = chat.lastMessage || "Start a conversation";
+
+      const time = document.createElement("small");
+      time.textContent = formatTime(chat.lastMessageAt);
+
+      info.append(title, number, preview, time);
+      row.append(avatar, info);
+
+      row.onclick = () => openChat({
+        uid: otherUid, phone, displayName: name, photoURL
+      });
+
+      list.appendChild(row);
     }
-  );
+
+    applyChatSearch();
+  }, error => {
+    console.error(error);
+    showHomeMessage("Chat list error: " + error.message);
+  });
 }
 
 
-/* CHAT SEARCH */
+/* SEARCH */
 
 const chatSearch = document.querySelector(".wa-search input");
 
@@ -1582,101 +1294,42 @@ function applyChatSearch() {
   const value = chatSearch.value.trim().toLowerCase();
 
   document.querySelectorAll("#contactList .contact").forEach(row => {
-    const text = row.dataset.search || row.textContent.toLowerCase();
-
-    row.style.display = text.includes(value) ? "flex" : "none";
+    row.style.display = (row.dataset.search || row.textContent.toLowerCase())
+      .includes(value) ? "flex" : "none";
   });
 }
 
-if (chatSearch) {
-  chatSearch.addEventListener("input", applyChatSearch);
-}
+if (chatSearch) chatSearch.addEventListener("input", applyChatSearch);
 
 
-/* INVITE */
-
-function inviteText() {
-  return "Hey! Join me on MitraChat: " +
-    location.href.split("#")[0];
-}
-
-async function shareInvite() {
-  const text = inviteText();
-
-  if (navigator.share) {
-    try {
-      await navigator.share({
-        title: "MitraChat",
-        text
-      });
-    } catch (error) {
-      if (error.name !== "AbortError") {
-        showHomeMessage("Sharing failed.");
-      }
-    }
-  } else {
-    try {
-      await navigator.clipboard.writeText(text);
-      showHomeMessage("Invite link copied successfully.");
-    } catch (error) {
-      showHomeMessage("Could not share the invite link.");
-    }
-  }
-}
-
-if ($("inviteBtn")) {
-  $("inviteBtn").onclick = shareInvite;
-}
-
-function inviteBySms(number) {
-  location.href =
-    "sms:" + number +
-    "?body=" + encodeURIComponent(inviteText());
-}
-
-
-/* PHONE NORMALIZATION */
+/* CONTACTS */
 
 function normalize(number) {
   let value = number.replace(/[^\d+]/g, "");
 
   if (value.startsWith("+")) return value;
-
-  if (value.startsWith("00")) {
-    return "+" + value.slice(2);
-  }
-
-  if (value.startsWith("0")) {
-    value = value.slice(1);
-  }
-
+  if (value.startsWith("00")) return "+" + value.slice(2);
+  if (value.startsWith("0")) value = value.slice(1);
   if (value.length === 10) return "+91" + value;
-
-  if (value.length === 12 && value.startsWith("91")) {
-    return "+" + value;
-  }
+  if (value.length === 12 && value.startsWith("91")) return "+" + value;
 
   return null;
 }
 
+function inviteText() {
+  return "Hey! Join me on MitraChat: " + location.href.split("#")[0];
+}
 
-/* CONTACT ROW */
+function inviteBySms(number) {
+  location.href = "sms:" + number + "?body=" + encodeURIComponent(inviteText());
+}
 
-function addRow(
-  parent,
-  name,
-  phone,
-  onTap,
-  inviteNumber,
-  photoURL = ""
-) {
+function addRow(parent, name, phone, onTap, inviteNumber, photoURL = "") {
   const row = document.createElement("div");
-
   row.className = "contact";
   row.dataset.search = (name + " " + phone).toLowerCase();
 
   const avatar = createAvatar(photoURL);
-
   const info = document.createElement("div");
   info.className = "info";
 
@@ -1691,15 +1344,12 @@ function addRow(
 
   if (inviteNumber) {
     const button = document.createElement("button");
-
     button.className = "inv";
     button.textContent = "Invite";
-
     button.onclick = event => {
       event.stopPropagation();
       inviteBySms(inviteNumber);
     };
-
     row.appendChild(button);
   } else {
     row.onclick = onTap;
@@ -1708,23 +1358,12 @@ function addRow(
   parent.appendChild(row);
 }
 
-
-/* FIND FRIENDS */
-
 if ($("contactsBtn")) {
   $("contactsBtn").onclick = async () => {
-    if (contactsPickerBusy) {
-      showHomeMessage("Contacts already opening. Please wait.");
-      return;
-    }
+    if (contactsPickerBusy) return;
 
-    if (
-      !navigator.contacts ||
-      typeof navigator.contacts.select !== "function"
-    ) {
-      showHomeMessage(
-        "Contacts feature supported nahi hai. Android Chrome mein try karo."
-      );
+    if (!navigator.contacts?.select) {
+      showHomeMessage("Contacts picker supported nahi hai. Android Chrome mein try karo.");
       return;
     }
 
@@ -1732,58 +1371,35 @@ if ($("contactsBtn")) {
     $("contactsBtn").disabled = true;
 
     try {
-      showHomeMessage("Opening contacts...");
-
-      const picked = await navigator.contacts.select(
-        ["name", "tel"],
-        { multiple: true }
-      );
-
-      if (!picked?.length) {
-        showHomeMessage("No contacts selected.");
-        return;
-      }
+      const picked = await navigator.contacts.select(["name", "tel"], { multiple: true });
+      if (!picked?.length) return;
 
       const names = {};
 
       picked.forEach(contact => {
         (contact.tel || []).forEach(number => {
           const phone = normalize(number);
-
           if (phone && phone !== me.phoneNumber) {
-            names[phone] =
-              (contact.name && contact.name[0]) || phone;
+            names[phone] = contact.name?.[0] || phone;
           }
         });
       });
 
       const numbers = Object.keys(names);
-
-      if (!numbers.length) {
-        showHomeMessage("No valid phone numbers found.");
-        return;
-      }
-
-      showHomeMessage("Checking MitraChat users...");
-
-      const onApp = new Set();
       const members = [];
+      const found = new Set();
 
       for (let i = 0; i < numbers.length; i += 10) {
         const chunk = numbers.slice(i, i + 10);
-
-        const result = await getDocs(
-          query(
-            collection(db, "users"),
-            where("phone", "in", chunk)
-          )
-        );
+        const result = await getDocs(query(
+          collection(db, "users"),
+          where("phone", "in", chunk)
+        ));
 
         result.forEach(d => {
           const user = d.data();
-
           if (user.uid !== me.uid && user.phone) {
-            onApp.add(user.phone);
+            found.add(user.phone);
             members.push(user);
           }
         });
@@ -1799,18 +1415,12 @@ if ($("contactsBtn")) {
         list.appendChild(heading);
 
         members.forEach(user => {
-          addRow(
-            list,
-            user.displayName || names[user.phone] || user.phone,
-            user.phone,
-            () => openChat(user),
-            null,
-            user.photoURL || ""
-          );
+          addRow(list, user.displayName || names[user.phone] || user.phone,
+            user.phone, () => openChat(user), null, user.photoURL || "");
         });
       }
 
-      const others = numbers.filter(number => !onApp.has(number));
+      const others = numbers.filter(number => !found.has(number));
 
       if (others.length) {
         const heading = document.createElement("div");
@@ -1818,26 +1428,15 @@ if ($("contactsBtn")) {
         heading.textContent = "Invite to MitraChat";
         list.appendChild(heading);
 
-        others.forEach(number => {
-          addRow(list, names[number], number, null, number);
-        });
+        others.forEach(number => addRow(list, names[number], number, null, number));
       }
 
-      showHomeMessage(
-        members.length + " friend(s) found on MitraChat."
-      );
-
+      showHomeMessage(members.length + " friend(s) found.");
       applyChatSearch();
 
     } catch (error) {
       console.error(error);
-
-      showHomeMessage(
-        error.message?.includes("already in use")
-          ? "Contacts are already opening. Wait a moment and try again."
-          : "Contacts error: " + error.message
-      );
-
+      showHomeMessage("Contacts error: " + error.message);
     } finally {
       contactsPickerBusy = false;
       $("contactsBtn").disabled = false;
@@ -1846,54 +1445,249 @@ if ($("contactsBtn")) {
 }
 
 
+/* INVITE */
+
+async function shareInvite() {
+  const text = inviteText();
+
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: "MitraChat", text });
+    } catch (error) {
+      if (error.name !== "AbortError") showHomeMessage("Sharing failed.");
+    }
+  } else {
+    try {
+      await navigator.clipboard.writeText(text);
+      showHomeMessage("Invite link copied.");
+    } catch {
+      showHomeMessage("Could not share invite link.");
+    }
+  }
+}
+
+if ($("inviteBtn")) $("inviteBtn").onclick = shareInvite;
+
+
+/* STATUS */
+
+function statusTime(timestamp) {
+  if (!timestamp?.toDate) return "Just now";
+
+  return timestamp.toDate().toLocaleString([], {
+    day: "numeric", month: "short",
+    hour: "2-digit", minute: "2-digit"
+  });
+}
+
+function renderStatusCards(list) {
+  if (!list) return;
+
+  list.innerHTML = "";
+
+  const active = statusCache.filter(s =>
+    (s.expiresAt?.toMillis?.() || 0) > Date.now()
+  ).sort((a, b) =>
+    (b.createdAt?.toMillis?.() || 0) -
+    (a.createdAt?.toMillis?.() || 0)
+  );
+
+  if (!active.length) {
+    list.textContent = "No status updates yet.";
+    return;
+  }
+
+  active.forEach(status => {
+    const card = document.createElement("div");
+    card.style.cssText = "background:#fff;border:1px solid #e8edf5;border-radius:18px;padding:17px;margin-bottom:12px;";
+
+    const name = document.createElement("b");
+    name.textContent = status.name || "MitraChat user";
+
+    const time = document.createElement("small");
+    time.style.cssText = "display:block;color:#8490a2;margin:5px 0 12px;";
+    time.textContent = statusTime(status.createdAt);
+
+    const text = document.createElement("p");
+    text.textContent = status.text || "";
+    text.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere;";
+
+    card.append(name, time, text);
+    list.appendChild(card);
+  });
+}
+
+function renderUpdates(view) {
+  view.innerHTML = `
+    <div class="wa-section-title">
+      <div><h2>Updates</h2><p>Share moments and see what's new.</p></div>
+      <span class="chat-count-icon">◉</span>
+    </div>
+
+    <div style="background:#fff;border:1px solid #e8edf5;border-radius:20px;padding:18px;margin-top:20px;">
+      <h3>Share a text status</h3>
+      <textarea id="statusInput" maxlength="500" placeholder="What's on your mind?" style="width:100%;min-height:105px;padding:13px;border:1px solid #dce5f2;border-radius:13px;box-sizing:border-box;font:inherit;"></textarea>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;">
+        <small id="statusMessage">Maximum 500 characters</small>
+        <button id="shareStatusBtn" style="border:0;background:#246bfe;color:white;padding:12px 20px;border-radius:12px;">Share Status</button>
+      </div>
+    </div>
+
+    <div style="margin-top:25px;"><h3>Recent Updates</h3><div id="statusList"></div></div>
+  `;
+
+  const input = $("statusInput");
+  const button = $("shareStatusBtn");
+  const message = $("statusMessage");
+  const list = $("statusList");
+
+  button.onclick = async () => {
+    const text = input.value.trim();
+    if (!text) {
+      message.textContent = "Please write something first.";
+      return;
+    }
+
+    try {
+      button.disabled = true;
+      await addDoc(collection(db, "statuses"), {
+        uid: me.uid,
+        name: myProfile.displayName || "MitraChat user",
+        photoURL: myProfile.photoURL || "",
+        text,
+        createdAt: serverTimestamp(),
+        expiresAt: Timestamp.fromMillis(Date.now() + 86400000)
+      });
+
+      input.value = "";
+      message.textContent = "Status shared!";
+    } catch (error) {
+      message.textContent = "Status error: " + error.message;
+    } finally {
+      button.disabled = false;
+    }
+  };
+
+  unsubStatuses = onSnapshot(query(
+    collection(db, "statuses"),
+    where("expiresAt", ">", Timestamp.now())
+  ), snapshot => {
+    statusCache = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+    renderStatusCards(list);
+  }, error => {
+    console.error(error);
+    list.textContent = "Could not load statuses: " + error.message;
+  });
+
+  statusTimer = setInterval(() => {
+    if (currentSection === "Updates") renderStatusCards(list);
+  }, 30000);
+}
+
+
+/* SECTIONS */
+
+function getFeatureView() {
+  let view = $("featureView");
+
+  if (!view) {
+    view = document.createElement("section");
+    view.id = "featureView";
+    view.className = "wa-content";
+    view.style.display = "none";
+
+    const content = document.querySelector(".wa-content");
+    if (content) content.insertAdjacentElement("afterend", view);
+    else $("homeBox")?.appendChild(view);
+  }
+
+  return view;
+}
+
+function setActiveNavigation(section) {
+  document.querySelectorAll(".wa-tab").forEach(button => {
+    button.classList.toggle("active", button.textContent.trim() === section);
+  });
+
+  document.querySelectorAll(".bottom-tab").forEach(button => {
+    const label = button.querySelector("small")?.textContent.trim();
+    button.classList.toggle("active", label === section);
+  });
+}
+
+function renderSection(section) {
+  if (!me) return;
+
+  currentSection = section;
+  stopStatusListener();
+
+  if (section !== "Chats") stopRecentPresenceListeners();
+
+  const chatContent = document.querySelector(".wa-content");
+  const view = getFeatureView();
+  const newChatButton = $("newChatBtn");
+
+  if (section === "Chats") {
+    if (chatContent) chatContent.style.display = "block";
+    view.style.display = "none";
+    if (newChatButton) newChatButton.style.display = "flex";
+    showHomeMessage("");
+    setActiveNavigation("Chats");
+    loadRecentChats();
+    return;
+  }
+
+  if (chatContent) chatContent.style.display = "none";
+  view.style.display = "block";
+  if (newChatButton) newChatButton.style.display = "none";
+
+  setActiveNavigation(section);
+
+  if (section === "Updates") {
+    renderUpdates(view);
+    return;
+  }
+
+  if (section === "Communities") {
+    view.innerHTML = `
+      <div class="wa-section-title"><div><h2>Communities</h2><p>Bring people together.</p></div><span class="chat-count-icon">◎</span></div>
+      <div style="margin-top:25px;background:#fff;padding:25px;border-radius:20px;text-align:center;">
+        <h3>Community Groups</h3>
+        <p style="color:#8490a2;">Abhi group chat create kar sakte ho. Full community channels abhi available nahi hain.</p>
+        <button id="createGroupBtn" style="background:#246bfe;color:#fff;border:0;border-radius:12px;padding:12px 20px;">＋ Create Group</button>
+      </div>
+    `;
+    $("createGroupBtn").onclick = createGroup;
+    return;
+  }
+
+  if (section === "Calls") {
+    view.innerHTML = `
+      <div class="wa-section-title"><div><h2>Calls</h2><p>Connect with friends.</p></div><span class="chat-count-icon">☎</span></div>
+      <div style="margin-top:25px;background:#fff;padding:25px;border-radius:20px;text-align:center;">
+        <h3>Voice & Video Calls</h3>
+        <p style="color:#8490a2;">Calling feature abhi available nahi hai.</p>
+      </div>
+    `;
+  }
+}
+
+
 /* PROFILE PHOTO INPUT */
 
 function setupProfilePhoto() {
   if ($("photoURL")) return;
 
-  const aboutField = $("about");
-  if (!aboutField) return;
-
   const wrapper = document.createElement("div");
-
   wrapper.style.cssText = "margin:15px 0;";
 
   wrapper.innerHTML = `
-    <label style="
-      display:block;
-      margin-bottom:8px;
-      font-weight:600;
-      color:#17243b;
-    ">Profile Photo URL</label>
-
-    <input
-      id="photoURL"
-      type="url"
-      placeholder="https://example.com/photo.jpg"
-      style="
-        width:100%;
-        padding:13px;
-        border:1px solid #dce5f2;
-        border-radius:12px;
-        box-sizing:border-box;
-      "
-    >
-
-    <img
-      id="photoPreview"
-      alt="Profile preview"
-      style="
-        width:85px;
-        height:85px;
-        object-fit:cover;
-        border-radius:50%;
-        margin-top:12px;
-        display:none;
-      "
-    >
+    <label style="display:block;margin-bottom:8px;font-weight:600;">Profile Photo URL</label>
+    <input id="photoURL" type="url" placeholder="https://example.com/photo.jpg" style="width:100%;padding:13px;border:1px solid #dce5f2;border-radius:12px;box-sizing:border-box;">
+    <img id="photoPreview" alt="Profile preview" style="width:85px;height:85px;object-fit:cover;border-radius:50%;margin-top:12px;display:none;">
   `;
 
-  aboutField.insertAdjacentElement("afterend", wrapper);
+  $("about").insertAdjacentElement("afterend", wrapper);
 
   $("photoURL").addEventListener("input", () => {
     const url = validPhotoURL($("photoURL").value.trim());
@@ -1916,48 +1710,30 @@ function openProfile() {
   if (!me) return;
 
   setupProfilePhoto();
+  setupPrivacySettings();
 
   $("profilePhone").textContent = me.phoneNumber || "";
 
-  const profileAvatar = $("profileAvatar");
-
-  if (profileAvatar) {
-    profileAvatar.innerHTML = "";
-
-    const photo = validPhotoURL(myProfile.photoURL);
-
-    if (photo) {
-      const img = document.createElement("img");
-
-      img.src = photo;
-      img.alt = "My profile";
-
-      img.style.cssText =
-        "width:100%;height:100%;object-fit:cover;border-radius:50%;";
-
-      img.onerror = () => {
-        profileAvatar.textContent = "👤";
-      };
-
-      profileAvatar.appendChild(img);
-    } else {
-      profileAvatar.textContent = "👤";
-    }
+  const avatar = $("profileAvatar");
+  if (avatar) {
+    avatar.innerHTML = "";
+    avatar.appendChild(createAvatar(myProfile.photoURL));
   }
 
   $("profileMsg").textContent = "";
   $("displayName").value = myProfile.displayName || "";
   $("about").value = myProfile.about || "";
   $("photoURL").value = myProfile.photoURL || "";
-
   $("photoURL").dispatchEvent(new Event("input"));
+
+  $("privacyLastSeen").value = privacyValue("lastSeen");
+  $("privacyPhoto").value = privacyValue("profilePhoto");
 
   show("profileBox");
 }
 
-if ($("profileBtn")) {
-  $("profileBtn").onclick = openProfile;
-}
+if ($("profileBtn")) $("profileBtn").onclick = openProfile;
+if ($("bottomProfileBtn")) $("bottomProfileBtn").onclick = openProfile;
 
 if ($("profileBackBtn")) {
   $("profileBackBtn").onclick = () => {
@@ -1975,7 +1751,7 @@ if ($("saveProfileBtn")) {
 
     const name = $("displayName").value.trim();
     const about = $("about").value.trim();
-    const photoURL = $("photoURL")?.value.trim() || "";
+    const photoURL = $("photoURL").value.trim();
 
     if (!name) {
       $("profileMsg").textContent = "Please enter your name.";
@@ -1983,8 +1759,7 @@ if ($("saveProfileBtn")) {
     }
 
     if (photoURL && !validPhotoURL(photoURL)) {
-      $("profileMsg").textContent =
-        "Please enter a valid HTTPS photo URL.";
+      $("profileMsg").textContent = "Valid HTTPS photo URL enter karo.";
       return;
     }
 
@@ -1992,38 +1767,33 @@ if ($("saveProfileBtn")) {
       $("saveProfileBtn").disabled = true;
       $("profileMsg").textContent = "Saving profile...";
 
-      const updatedProfile = {
+      const updated = {
         uid: me.uid,
         phone: me.phoneNumber || "",
         displayName: name,
         about,
         photoURL: photoURL ? validPhotoURL(photoURL) : "",
+        privacy: {
+          lastSeen: $("privacyLastSeen").value,
+          profilePhoto: $("privacyPhoto").value
+        },
         updatedAt: serverTimestamp()
       };
 
-      await setDoc(
-        doc(db, "users", me.uid),
-        updatedProfile,
-        { merge: true }
-      );
+      await setDoc(doc(db, "users", me.uid), updated, { merge: true });
 
-      myProfile = {
-        ...myProfile,
-        ...updatedProfile
-      };
+      myProfile = { ...myProfile, ...updated };
 
       $("homeName").textContent = name;
       updateHomeAvatar(myProfile.photoURL);
 
       $("profileMsg").textContent = "Profile saved successfully!";
-
       show("homeBox");
       renderSection("Chats");
 
     } catch (error) {
       console.error(error);
       $("profileMsg").textContent = "Save error: " + error.message;
-
     } finally {
       $("saveProfileBtn").disabled = false;
     }
@@ -2031,44 +1801,79 @@ if ($("saveProfileBtn")) {
 }
 
 
-/* BOTTOM PROFILE */
+/* NOTIFICATION SETTINGS BUTTON */
 
-if ($("bottomProfileBtn")) {
-  $("bottomProfileBtn").onclick = openProfile;
+function addNotificationButton() {
+  if ($("notificationSettingsBtn")) return;
+
+  const button = document.createElement("button");
+  button.id = "notificationSettingsBtn";
+  button.type = "button";
+  button.textContent = "🔔 Enable Notifications";
+  button.style.cssText = "display:block;width:100%;margin-top:12px;padding:12px;border:1px solid #dce5f2;border-radius:12px;background:#fff;color:#246bfe;";
+  button.onclick = enableNotifications;
+
+  $("privacySettings")?.insertAdjacentElement("afterend", button);
 }
 
 
-/* NEW CHAT BUTTON */
+/* LOGOUT */
 
-if ($("newChatBtn")) {
-  $("newChatBtn").onclick = () => {
-    $("contactsBtn").click();
-  };
-}
+if ($("logoutBtn")) {
+  $("logoutBtn").onclick = async () => {
+    try {
+      stopPresence();
+      stopChatListeners();
+      stopStatusListener();
+      stopRecentChatsListener();
 
-
-/* HEADER SEARCH */
-
-const headerSearchButton =
-  document.querySelector(".wa-header-actions .header-icon");
-
-if (headerSearchButton) {
-  headerSearchButton.onclick = () => {
-    renderSection("Chats");
-
-    if (chatSearch) {
-      chatSearch.focus();
-
-      chatSearch.scrollIntoView({
-        behavior: "smooth",
-        block: "center"
-      });
+      clearTimeout(typingTimer);
+      await signOut(auth);
+    } catch (error) {
+      showHomeMessage(error.message);
     }
   };
 }
 
 
-/* NAVIGATION BUTTONS */
+/* NEW CHAT */
+
+if ($("newChatBtn")) {
+  $("newChatBtn").onclick = () => $("contactsBtn")?.click();
+}
+
+
+/* HEADER SEARCH */
+
+const headerSearchButton = document.querySelector(".wa-header-actions .header-icon");
+
+if (headerSearchButton) {
+  headerSearchButton.onclick = () => {
+    renderSection("Chats");
+    chatSearch?.focus();
+    chatSearch?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+}
+
+
+/* HEADER MORE MENU */
+
+const headerButtons = document.querySelectorAll(".wa-header-actions .header-icon");
+
+if (headerButtons.length > 1) {
+  headerButtons[1].onclick = () => {
+    const choice = prompt(
+      "MitraChat Menu:\n\n1. Create Group\n2. Enable Notifications\n3. Open Profile"
+    );
+
+    if (choice === "1") createGroup();
+    if (choice === "2") enableNotifications();
+    if (choice === "3") openProfile();
+  };
+}
+
+
+/* NAVIGATION */
 
 function handleNavigation(button) {
   if (button.id === "bottomProfileBtn") {
@@ -2081,9 +1886,7 @@ function handleNavigation(button) {
     button.textContent
   ).trim();
 
-  if (
-    ["Chats", "Updates", "Communities", "Calls"].includes(label)
-  ) {
+  if (["Chats", "Updates", "Communities", "Calls"].includes(label)) {
     show("homeBox");
     renderSection(label);
   }
@@ -2097,14 +1900,7 @@ document.querySelectorAll(".wa-tab, .bottom-tab").forEach(button => {
 });
 
 
-/* HEADER MORE BUTTON */
+/* ADD DYNAMIC FEATURES */
 
-const headerButtons = document.querySelectorAll(
-  ".wa-header-actions .header-icon"
-);
-
-if (headerButtons.length > 1) {
-  headerButtons[1].onclick = () => {
-    showHomeMessage("More options coming soon.");
-  };
-}
+setupVoiceButton();
+addNotificationButton();
