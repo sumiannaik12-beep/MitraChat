@@ -1299,7 +1299,7 @@ if (
 
   if (unread > 0) {
     title.style.fontWeight = "700";
-preview.style.fontWeight = "700";
+
     const badge = document.createElement("span");
     badge.className = "unread-badge";
     badge.textContent = unread > 99 ? "99+" : unread;
