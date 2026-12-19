@@ -1,14 +1,17 @@
 
 {
+  "id": "./",
   "name": "MitraChat",
   "short_name": "MitraChat",
   "description": "MitraChat - Connect with your people.",
-  "start_url": "./index.html",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#f5f8ff",
   "theme_color": "#1554df",
+  "categories": ["social", "communication"],
+  "prefer_related_applications": false,
   "icons": [
     {
       "src": "icon-192.png",
