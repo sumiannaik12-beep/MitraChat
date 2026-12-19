@@ -1116,6 +1116,7 @@ async function createGroup() {
 
 /* SEND TEXT MESSAGE */
 
+
 async function sendMessage() {
   if (!me || !currentChatId) return;
 
@@ -1127,6 +1128,10 @@ async function sendMessage() {
     ? { ...replyToMessage }
     : null;
 
+  const recipients = currentChatMembers.filter(
+    uid => uid !== me.uid
+  );
+
   $("msgSend").disabled = true;
   $("msgInput").value = "";
 
@@ -1134,7 +1139,7 @@ async function sendMessage() {
   clearTimeout(typingTimer);
 
   try {
-    await addDoc(messageCollection(chatId), {
+    await addDoc(collection(db, "chats", chatId, "messages"), {
       text,
       type: "text",
       from: me.uid,
@@ -1143,11 +1148,21 @@ async function sendMessage() {
       createdAt: serverTimestamp()
     });
 
-    await setDoc(doc(db, "chats", chatId), {
+    const chatUpdate = {
       lastMessage: text,
       lastSender: me.uid,
       lastMessageAt: serverTimestamp()
-    }, { merge: true });
+    };
+
+    recipients.forEach(uid => {
+      chatUpdate[`unreadCounts.${uid}`] = increment(1);
+    });
+
+    await setDoc(
+      doc(db, "chats", chatId),
+      chatUpdate,
+      { merge: true }
+    );
 
     cancelReply();
 
@@ -1162,29 +1177,6 @@ async function sendMessage() {
   }
 }
 
-if ($("msgSend")) {
-  $("msgSend").onclick = sendMessage;
-}
-
-if ($("msgInput")) {
-  $("msgInput").addEventListener("keydown", event => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      sendMessage();
-    }
-  });
-
-  $("msgInput").addEventListener("input", () => {
-    if (!currentChatId) return;
-
-    setTyping(true);
-    clearTimeout(typingTimer);
-
-    typingTimer = setTimeout(() => {
-      setTyping(false);
-    }, 2000);
-  });
-}
 
 
 /* BACK FROM CHAT */
