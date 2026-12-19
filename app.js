@@ -1250,39 +1250,54 @@ function loadRecentChats() {
       for (const chat of chats) {
         if (currentSection !== "Chats") return;
 
-        if (
-          chat.type === "group" ||
-          chat.participants?.length > 2
-        ) {
-          const row = document.createElement("div");
-          row.className = "contact";
+        
+if (
+  chat.type === "group" ||
+  chat.participants?.length > 2
+) {
+  const row = document.createElement("div");
+  row.className = "contact";
 
-          row.dataset.search =
-            (chat.groupName || "Group").toLowerCase();
+  row.dataset.search =
+    (chat.groupName || "Group").toLowerCase();
 
-          const avatar = createAvatar("");
+  const avatar = createAvatar("");
 
-          const info = document.createElement("div");
-          info.className = "info";
+  const info = document.createElement("div");
+  info.className = "info";
 
-          const title = document.createElement("b");
-          title.textContent = chat.groupName || "MitraChat Group";
+  const title = document.createElement("b");
+  title.textContent = chat.groupName || "MitraChat Group";
 
-          const preview = document.createElement("small");
-          preview.textContent =
-            chat.lastMessage || "Group conversation";
+  const unread = Number(chat.unreadCounts?.[me.uid] || 0);
 
-          const time = document.createElement("small");
-          time.textContent = formatTime(chat.lastMessageAt);
+  if (unread > 0) {
+    const badge = document.createElement("span");
+    badge.className = "unread-badge";
+    badge.textContent = unread > 99 ? "99+" : unread;
 
-          info.append(title, preview, time);
-          row.append(avatar, info);
+    title.style.display = "flex";
+    title.style.justifyContent = "space-between";
+    title.appendChild(badge);
+  }
 
-          row.onclick = () => openGroupChat(chat);
-          list.appendChild(row);
+  const preview = document.createElement("small");
+  preview.textContent =
+    chat.lastMessage || "Group conversation";
 
-          continue;
-        }
+  const time = document.createElement("small");
+  time.textContent = formatTime(chat.lastMessageAt);
+
+  info.append(title, preview, time);
+  row.append(avatar, info);
+
+  row.onclick = () => openGroupChat(chat);
+  list.appendChild(row);
+
+  continue;
+}
+
+        
 
         const otherUid = chat.participants?.find(
           uid => uid !== me.uid
