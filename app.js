@@ -1185,7 +1185,23 @@ async function sendMessage() {
 }
 
 
+/* SEND BUTTON CONNECTION */
 
+if ($("msgSend")) {
+  $("msgSend").addEventListener("click", event => {
+    event.preventDefault();
+    sendMessage();
+  });
+}
+
+if ($("msgInput")) {
+  $("msgInput").addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      sendMessage();
+    }
+  });
+}
 /* BACK FROM CHAT */
 
 if ($("backBtn")) {
