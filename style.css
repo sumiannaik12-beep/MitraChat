@@ -948,3 +948,16 @@ button:disabled {
   background: #0b57d0;
   font-size: 21px;
 }
+/* Logout only inside Profile */
+#homeBox .logout-link {
+  display: none !important;
+}
+
+#profileBox .logout-link {
+  display: block !important;
+  margin: 25px auto;
+  padding: 12px 20px;
+  color: #5f6368;
+  background: transparent;
+  font-size: 14px;
+}
