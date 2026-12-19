@@ -1028,3 +1028,24 @@ button:disabled {
   color: #687386;
   font-size: 13px;
 }
+/* GOOGLE MESSAGES NEW CHAT BUTTON */
+.wa-new-chat {
+  position: fixed !important;
+  right: 22px !important;
+  bottom: 90px !important;
+  width: 58px !important;
+  height: 58px !important;
+  border-radius: 20px !important;
+  background: #d3e3fd !important;
+  color: #0b57d0 !important;
+  border: none !important;
+  box-shadow: 0 3px 10px rgba(60, 90, 140, 0.15) !important;
+  font-size: 30px !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wa-new-chat:active {
+  transform: scale(0.94);
+}
