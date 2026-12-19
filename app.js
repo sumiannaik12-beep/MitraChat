@@ -436,6 +436,7 @@ if ($("verifyBtn")) {
 
 onAuthStateChanged(auth, async user => {
   me = user;
+  document.body.classList.remove("auth-checking");
 
   if (!user) {
     stopPresence();
