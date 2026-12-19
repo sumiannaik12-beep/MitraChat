@@ -774,3 +774,74 @@ button:disabled {
     overflow: hidden;
   }
 }
+
+/* GOOGLE MESSAGES STYLE */
+.wa-header {
+  background: #f7f8fc;
+  border: 0;
+  padding: 18px 20px;
+}
+
+.wa-brand .logo {
+  display: none;
+}
+
+.wa-brand h1 {
+  font-size: 27px;
+  font-weight: 500;
+  color: #202124;
+}
+
+.wa-account {
+  display: none;
+}
+
+.wa-tabs {
+  display: none;
+}
+
+.wa-content {
+  padding: 18px 16px 100px;
+  background: #f7f8fc;
+}
+
+.wa-section-title h2 {
+  font-size: 25px;
+  font-weight: 500;
+  color: #202124;
+}
+
+.wa-section-title p,
+.wa-chat-heading {
+  display: none;
+}
+
+.wa-search {
+  background: #e9eef6;
+  border: none;
+  border-radius: 30px;
+  box-shadow: none;
+}
+
+.contact {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  border-radius: 20px;
+  padding: 13px 8px;
+}
+
+.contact:active {
+  background: #e8edf5;
+}
+
+.avatar {
+  width: 52px;
+  height: 52px;
+}
+
+.wa-bottom-nav {
+  background: #f7f8fc;
+  border: 0;
+  box-shadow: none;
+}
