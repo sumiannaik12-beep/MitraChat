@@ -1363,6 +1363,17 @@ if (
 
         const title = document.createElement("b");
         title.textContent = name;
+        const unread = Number(chat.unreadCounts?.[me.uid] || 0);
+
+if (unread > 0) {
+  const badge = document.createElement("span");
+  badge.className = "unread-badge";
+  badge.textContent = unread > 99 ? "99+" : unread;
+
+  title.style.display = "flex";
+  title.style.justifyContent = "space-between";
+  title.appendChild(badge);
+}
 
         const number = document.createElement("small");
         number.textContent = phone;
