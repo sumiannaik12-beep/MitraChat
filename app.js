@@ -1514,19 +1514,15 @@ function addRow(
   row.append(avatar, info);
 
   if (inviteNumber) {
-    const button = document.createElement("button");
-    button.className = "inv";
-    button.textContent = "Invite";
-
-    button.onclick = event => {
-      event.stopPropagation();
-      inviteBySms(inviteNumber);
-    };
-
-    row.appendChild(button);
-  } else {
-    row.onclick = onTap;
-  }
+  const status = document.createElement("small");
+  status.className = "contact-status";
+  status.textContent = "Not on MitraChat";
+  status.style.cssText =
+    "margin-left:auto;color:#8490a2;font-size:11px;white-space:nowrap;";
+  row.appendChild(status);
+} else {
+  row.onclick = onTap;
+}
 
   parent.appendChild(row);
 }
