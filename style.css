@@ -994,3 +994,37 @@ button:disabled {
   border-radius: 30px !important;
   box-shadow: none !important;
 }
+/* GOOGLE MESSAGES CHAT LIST */
+.contact {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 12px;
+  background: transparent !important;
+  border: none !important;
+  border-radius: 18px;
+  box-shadow: none !important;
+}
+
+.contact:active {
+  background: #e8edf5 !important;
+}
+
+.avatar {
+  width: 54px;
+  height: 54px;
+  min-width: 54px;
+  border-radius: 50%;
+  background: #dce8fa;
+}
+
+.contact strong {
+  color: #202124;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.contact small {
+  color: #687386;
+  font-size: 13px;
+}
