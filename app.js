@@ -927,6 +927,13 @@ async function openChatScreen(info) {
   }
 
   if (currentChatId !== openingId) return;
+  try {
+  await updateDoc(doc(db, "chats", openingId), {
+    [`unreadCounts.${me.uid}`]: 0
+  });
+} catch (error) {
+  console.error("Unread reset:", error);
+}
 
   const messagesQuery = query(
     messageCollection(openingId),
