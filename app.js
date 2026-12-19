@@ -1485,10 +1485,7 @@ function inviteText() {
     location.href.split("#")[0];
 }
 
-function inviteBySms(number) {
-  location.href =
-    "sms:" + number + "?body=" + encodeURIComponent(inviteText());
-}
+
 
 function addRow(
   parent,
