@@ -17,6 +17,7 @@ import {
   updateDoc,
   deleteDoc,
   arrayUnion,
+    increment,
   collection,
   query,
   where,
