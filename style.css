@@ -961,3 +961,36 @@ button:disabled {
   background: transparent;
   font-size: 14px;
 }
+/* MITRACHAT GOOGLE MESSAGES HEADER */
+.wa-header {
+  background: #f7f8fc !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 18px 20px !important;
+}
+
+.wa-brand h1 {
+  color: #202124 !important;
+  font-size: 27px !important;
+  font-weight: 500 !important;
+  letter-spacing: -0.7px;
+}
+
+.wa-header button {
+  background: #edf2fa;
+  color: #202124;
+  border: none;
+  border-radius: 18px;
+  box-shadow: none;
+}
+
+.wa-content {
+  background: #f7f8fc !important;
+}
+
+.wa-search {
+  background: #e9eef6 !important;
+  border: none !important;
+  border-radius: 30px !important;
+  box-shadow: none !important;
+}
